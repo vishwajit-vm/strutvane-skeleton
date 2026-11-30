@@ -148,8 +148,7 @@ describe('.env.example', () => {
 
   it('starts every block of keys with a comment saying what it is for', () => {
     for (const { answers, files } of everyRendering()) {
-      const lines = exampleOf(files).split('
-')
+      const lines = exampleOf(files).split('\n')
       lines.forEach((line, index) => {
         if (/^[A-Z]/.test(line) && (lines[index - 1] ?? '') === '')
           expect.fail(`${line} starts a block without a comment (database=${answers['database']})`)

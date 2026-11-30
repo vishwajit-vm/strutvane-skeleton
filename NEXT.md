@@ -1,4 +1,83 @@
-# fix/tenant-role-scopes: every `.env` key, decision #132 (2026-11-27, UNCOMMITTED on d2ed748)
+# release/0.2: everything integrated for the 0.2 train (2026-11-30)
+
+Branch `release/0.2`, cut from `fix/tenant-role-scopes` da1b1d3 (which contains `v2/skeleton`).
+`main` is still only the placeholder (README + LICENSE); this branch replaces it.
+
+## Merged (no-ff; the merge commits are local, not pushed)
+- 020f64d `origin/chore/copyright-holder` ed49bb3: copyright line + `TRADEMARKS.md` (#136). Clean.
+- 610373d `origin/fix/demo` ef0ebff: demo blockers. SKEL-1 re-runnable `UserSeeder`
+  (fixed emails `user1..5@example.test`, existing ones skipped); SKEL-3 `template/.gitattributes`
+  (`* text=auto eol=lf`); AUTH-2 `bootstrap/providers.ts` registers `@strutvane/auth/provider`
+  when sign-in is on; the API under `/api/v1` (`apiPrefix` in `bootstrap/app.ts`, health test,
+  UI `VITE_API_URL` default `/api/v1`, `tenancy={false}` without teams); integration suite with
+  a sign-in run (`STRUT_AUTH_TARBALL`). Conflict only in `test/render.test.ts`: kept fix/demo's
+  four new tests and da1b1d3's SQLite test (SQLite now lists the server keys).
+- 6a9678a `origin/feat/env-keys` c7884a9: the EARLIER #132 attempt; da1b1d3 redid it from the
+  final framework `v2/env-connections`, so da1b1d3 wins where they overlap. Taken from da1b1d3:
+  `template/.env.example`, `config/database.ts` (`connections: {}` + a commented `DB_REPORTS_*`
+  example), `config/filesystems.ts`, `README.md`, `NEXT.md`. Dropped from feat/env-keys:
+  `QUEUE_*`, `MAIL_*`, `BROADCAST_*`, `AWS_*` and the declared `mysql`/`pgsql`/`sqlite` extra
+  connections (`DB_MYSQL_*` ...): framework 0.2.0-next.3 reads none of those service keys
+  (checked in its source), and an auto-merge had produced a duplicate `connections` key.
+  Kept from feat/env-keys: the template README paragraph on extra connections (rewritten for the
+  `reports` example), INSTALLER.md §3 "listed keys are set in place, never appended twice" (and
+  the PostgreSQL owner keys are now filled in place, not appended), and tests: "no key nothing
+  reads" for SQLite too, "every block of keys starts with a comment", `ACCESS_KEY` in the secret
+  pattern, SQLite never only comments `DB_HOST`. NOTE: the merge commit 6a9678a has a broken
+  `test/env.test.ts` (a literal newline inside `split('\n')`); the fix is in the working tree.
+
+## Changed on top (uncommitted, for the coordinator to commit)
+- `template/.npmrc` (what every app gets): `min-release-age-exclude[]=strutvane`,
+  `min-release-age-exclude[]=create-strutvane` (`@strutvane/*` doesn't match our unscoped
+  packages, so npm held new versions back a day) and `prefer-online=true` (re-check the registry
+  on every install). Mirrors strutvane-tooling 7ea65ab (PR #4, issue tooling#3). The repo's own
+  root `.npmrc` is synced from tooling and was not touched.
+- `test/render.test.ts`: every rendering's `.npmrc` keeps the guards and exempts exactly these
+  three names.
+- `template/.strutvane/resources.json`: regenerated against framework 0.2.0-next.3 (see below).
+- No changeset: this repo is private, unpublished and has no Changesets setup.
+
+## Verified (this agent, 2026-11-30; coordinator re-run pending)
+- Gate: `npm ci`, then `npm run ci` (biome, tsc, vitest) 3x in a row on the final files: green
+  each time, 82 passed, 12 skipped (the integration suite: no `STRUT_FRAMEWORK_TARBALL`, and
+  `../framework` is 0.2.0-next.2, as in CI).
+- Integration against framework 0.2.0-next.3 (`npm pack` of framework `main` d8aea3e's built
+  `dist/`, `STRUT_FRAMEWORK_TARBALL=...`): 9 passed, 3 skipped (sign-in run: no auth tarball).
+  This includes the compat check (the old "KNOWN BUG compat ^0.1" now passes), key:generate,
+  strict tsc, migrate, db:seed twice (SKEL-1), migrate:status, the app's own tests, and boot +
+  `/up`, `/api/v1/health`, `/`.
+  - `template/.strutvane/resources.json` was regenerated with `STRUT_UPDATE_GENERATED=1`:
+    0.2.0-next.3 treats `users` as an internal identity table (`INTERNAL_TABLES`), so it is no
+    longer an auto resource: `"resources": []`, `"internal": ["users"]`. Before that, the drift
+    check failed. This is the framework's security decision, not a skeleton choice.
+- Sign-in run (`STRUT_AUTH_TARBALL` = `npm pack @strutvane/auth@0.2.0-next.2` from npm, the
+  live `latest`): 2 of 3 FAIL, both cross-repo, not fixable here:
+  1. `node strut install:auth` → `Unknown command "install:auth"`: framework `main` has no
+     `install:<name>` commands, only `node strut add <package>`.
+  2. Boot fails: `app/policies/user.policy.ts must default-export definePolicy(...)`. Published
+     auth (and auth `main`) accept only `definePolicy` files in `app/policies/`; class policies
+     are accepted only on the unmerged auth branch `fix/demo` (b732d6d, 2026-11-20).
+  So the skeleton's sign-in story needs auth `fix/demo` released and a decision on
+  `install:auth` vs `add auth` (the skeleton's docs and comments say `install:*`). The default
+  gate skips this run, so it does not block the gate, but the Recommended app (sign-in is on,
+  `template/package.json` depends on `@strutvane/auth`) will not boot on auth 0.2.0-next.2:
+  fix/demo's AUTH-2 now registers auth's provider, which then loads the class `UserPolicy`.
+  Before that merge the provider was never registered, so the clash was hidden.
+
+## Next
+- The coordinator: review, commit the working tree on `release/0.2`, push, open the PR
+  `release/0.2` → `main` and merge it once CI is green. Then delete the merged side branches
+  (`v2/skeleton`, `fix/tenant-role-scopes`, `fix/demo`, `feat/env-keys`, `chore/copyright-holder`).
+- Then move create-strutvane's vendored pin (`npm run vendor:skeleton -- --ref <commit>`).
+- In CI the integration suite still skips: it needs `STRUT_FRAMEWORK_TARBALL`, and
+  @strutvane/framework 0.2.0-next.3 is on framework `main` (d8aea3e) but not on npm yet
+  (npm `latest` is 0.2.0-next.2).
+- Still open from below: `install:*` commands named in docs don't exist (`add <package>` does);
+  the stale "KNOWN BUG compat" notes.
+
+---
+
+# fix/tenant-role-scopes: every `.env` key, decision #132 (2026-11-27; committed as da1b1d3 on 2026-11-30)
 
 Framework side: branch `v2/env-connections` (worktree `strutvane-work/fw-env`, uncommitted),
 NEXT.md "Keys the skeleton .env.example and installer env.ts must list". Uncommitted like the

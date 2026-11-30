@@ -140,6 +140,31 @@ describe('answer-dependent files', () => {
       expect(fileOf(files, '.gitattributes')).toContain('* text=auto eol=lf')
   })
 
+  it("every app's .npmrc keeps the supply-chain guards and installs our own new releases at once (tooling#3)", () => {
+    for (const { files } of everyRendering()) {
+      const lines = fileOf(files, '.npmrc').split('\n')
+      for (const line of [
+        'ignore-scripts=true',
+        'strict-allow-scripts=true',
+        'min-release-age=1',
+        'allow-git=none',
+        'engine-strict=true',
+        // `@strutvane/*` doesn't match the unscoped packages, so each is exempted by name.
+        'min-release-age-exclude[]=@strutvane/*',
+        'min-release-age-exclude[]=strutvane',
+        'min-release-age-exclude[]=create-strutvane',
+        'prefer-online=true',
+      ])
+        expect(lines, line).toContain(line)
+      // Only our own packages skip the one-day wait.
+      expect(lines.filter((line) => line.startsWith('min-release-age-exclude[]='))).toEqual([
+        'min-release-age-exclude[]=@strutvane/*',
+        'min-release-age-exclude[]=strutvane',
+        'min-release-age-exclude[]=create-strutvane',
+      ])
+    }
+  })
+
   it('SQLite lists the server keys too (decision #132), with values that need no server; a server engine gets its own', () => {
     const sqlite = fileOf(render({ database: 'sqlite' }), '.env.example')
     expect(sqlite).toContain('DB_CONNECTION=sqlite\nDB_DATABASE=database/database.sqlite\n')
