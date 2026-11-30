@@ -1,0 +1,290 @@
+# release/0.2: everything integrated for the 0.2 train (2026-11-30)
+
+Branch `release/0.2`, cut from `fix/tenant-role-scopes` da1b1d3 (which contains `v2/skeleton`).
+`main` is still only the placeholder (README + LICENSE); this branch replaces it.
+
+## Merged (no-ff; the merge commits are local, not pushed)
+- 020f64d `origin/chore/copyright-holder` ed49bb3: copyright line + `TRADEMARKS.md` (#136). Clean.
+- 610373d `origin/fix/demo` ef0ebff: demo blockers. SKEL-1 re-runnable `UserSeeder`
+  (fixed emails `user1..5@example.test`, existing ones skipped); SKEL-3 `template/.gitattributes`
+  (`* text=auto eol=lf`); AUTH-2 `bootstrap/providers.ts` registers `@strutvane/auth/provider`
+  when sign-in is on; the API under `/api/v1` (`apiPrefix` in `bootstrap/app.ts`, health test,
+  UI `VITE_API_URL` default `/api/v1`, `tenancy={false}` without teams); integration suite with
+  a sign-in run (`STRUT_AUTH_TARBALL`). Conflict only in `test/render.test.ts`: kept fix/demo's
+  four new tests and da1b1d3's SQLite test (SQLite now lists the server keys).
+- 6a9678a `origin/feat/env-keys` c7884a9: the EARLIER #132 attempt; da1b1d3 redid it from the
+  final framework `v2/env-connections`, so da1b1d3 wins where they overlap. Taken from da1b1d3:
+  `template/.env.example`, `config/database.ts` (`connections: {}` + a commented `DB_REPORTS_*`
+  example), `config/filesystems.ts`, `README.md`, `NEXT.md`. Dropped from feat/env-keys:
+  `QUEUE_*`, `MAIL_*`, `BROADCAST_*`, `AWS_*` and the declared `mysql`/`pgsql`/`sqlite` extra
+  connections (`DB_MYSQL_*` ...): framework 0.2.0-next.3 reads none of those service keys
+  (checked in its source), and an auto-merge had produced a duplicate `connections` key.
+  Kept from feat/env-keys: the template README paragraph on extra connections (rewritten for the
+  `reports` example), INSTALLER.md §3 "listed keys are set in place, never appended twice" (and
+  the PostgreSQL owner keys are now filled in place, not appended), and tests: "no key nothing
+  reads" for SQLite too, "every block of keys starts with a comment", `ACCESS_KEY` in the secret
+  pattern, SQLite never only comments `DB_HOST`. NOTE: the merge commit 6a9678a has a broken
+  `test/env.test.ts` (a literal newline inside `split('\n')`); the fix is in the working tree.
+
+## Changed on top (uncommitted, for the coordinator to commit)
+- `template/.npmrc` (what every app gets): `min-release-age-exclude[]=strutvane`,
+  `min-release-age-exclude[]=create-strutvane` (`@strutvane/*` doesn't match our unscoped
+  packages, so npm held new versions back a day) and `prefer-online=true` (re-check the registry
+  on every install). Mirrors strutvane-tooling 7ea65ab (PR #4, issue tooling#3). The repo's own
+  root `.npmrc` is synced from tooling and was not touched.
+- `test/render.test.ts`: every rendering's `.npmrc` keeps the guards and exempts exactly these
+  three names.
+- `template/.strutvane/resources.json`: regenerated against framework 0.2.0-next.3 (see below).
+- No changeset: this repo is private, unpublished and has no Changesets setup.
+
+## Verified (this agent, 2026-11-30; coordinator re-run pending)
+- Gate: `npm ci`, then `npm run ci` (biome, tsc, vitest) 3x in a row on the final files: green
+  each time, 82 passed, 12 skipped (the integration suite: no `STRUT_FRAMEWORK_TARBALL`, and
+  `../framework` is 0.2.0-next.2, as in CI).
+- Integration against framework 0.2.0-next.3 (`npm pack` of framework `main` d8aea3e's built
+  `dist/`, `STRUT_FRAMEWORK_TARBALL=...`): 9 passed, 3 skipped (sign-in run: no auth tarball).
+  This includes the compat check (the old "KNOWN BUG compat ^0.1" now passes), key:generate,
+  strict tsc, migrate, db:seed twice (SKEL-1), migrate:status, the app's own tests, and boot +
+  `/up`, `/api/v1/health`, `/`.
+  - `template/.strutvane/resources.json` was regenerated with `STRUT_UPDATE_GENERATED=1`:
+    0.2.0-next.3 treats `users` as an internal identity table (`INTERNAL_TABLES`), so it is no
+    longer an auto resource: `"resources": []`, `"internal": ["users"]`. Before that, the drift
+    check failed. This is the framework's security decision, not a skeleton choice.
+- Sign-in run (`STRUT_AUTH_TARBALL` = `npm pack @strutvane/auth@0.2.0-next.2` from npm, the
+  live `latest`): 2 of 3 FAIL, both cross-repo, not fixable here:
+  1. `node strut install:auth` → `Unknown command "install:auth"`: framework `main` has no
+     `install:<name>` commands, only `node strut add <package>`.
+  2. Boot fails: `app/policies/user.policy.ts must default-export definePolicy(...)`. Published
+     auth (and auth `main`) accept only `definePolicy` files in `app/policies/`; class policies
+     are accepted only on the unmerged auth branch `fix/demo` (b732d6d, 2026-11-20).
+  So the skeleton's sign-in story needs auth `fix/demo` released and a decision on
+  `install:auth` vs `add auth` (the skeleton's docs and comments say `install:*`). The default
+  gate skips this run, so it does not block the gate, but the Recommended app (sign-in is on,
+  `template/package.json` depends on `@strutvane/auth`) will not boot on auth 0.2.0-next.2:
+  fix/demo's AUTH-2 now registers auth's provider, which then loads the class `UserPolicy`.
+  Before that merge the provider was never registered, so the clash was hidden.
+
+## Next
+- The coordinator: review, commit the working tree on `release/0.2`, push, open the PR
+  `release/0.2` → `main` and merge it once CI is green. Then delete the merged side branches
+  (`v2/skeleton`, `fix/tenant-role-scopes`, `fix/demo`, `feat/env-keys`, `chore/copyright-holder`).
+- Then move create-strutvane's vendored pin (`npm run vendor:skeleton -- --ref <commit>`).
+- In CI the integration suite still skips: it needs `STRUT_FRAMEWORK_TARBALL`, and
+  @strutvane/framework 0.2.0-next.3 is on framework `main` (d8aea3e) but not on npm yet
+  (npm `latest` is 0.2.0-next.2).
+- Still open from below: `install:*` commands named in docs don't exist (`add <package>` does);
+  the stale "KNOWN BUG compat" notes.
+
+---
+
+# fix/tenant-role-scopes: every `.env` key, decision #132 (2026-11-27; committed as da1b1d3 on 2026-11-30)
+
+Framework side: branch `v2/env-connections` (worktree `strutvane-work/fw-env`, uncommitted),
+NEXT.md "Keys the skeleton .env.example and installer env.ts must list". Uncommitted like the
+storage fix below (the office git identity was active; no commits today).
+
+## Done
+- `template/.env.example`: every key is SET in every rendering (no more commented server keys for
+  SQLite), grouped with a comment each, secrets empty:
+  - Application + `TRUST_PROXY=0` (the framework refuses an EMPTY `TRUST_PROXY` at boot);
+  - the default connection: all 18 `DB_*` keys the framework reads, incl. `DB_MIGRATION_URL/
+    USERNAME/PASSWORD` (owner role for migrate/migrate:*/db:seed, with the `ALTER DEFAULT
+    PRIVILEGES` lines), `DB_MIGRATION_REPLAY_TIMEOUT=10s`, `DB_UNSAFE_NO_TLS` and
+    `DB_UNSAFE_PRIVILEGED_ROLE` (empty, explained as production opt-outs), the TLS rules;
+  - a commented extra connection `DB_REPORTS_*` with all 16 per-connection keys;
+  - Redis (all 13 `@strutvane/redis` keys, `REDIS_HOST=127.0.0.1`, `REDIS_PORT=6379`, empty
+    two-part `REDIS_PREFIX` per #135, "do nothing until @strutvane/redis is installed");
+  - mail/queue/broadcast/S3: a comment only. The framework reads none of these keys (Mail/Queue
+    facades arrive in 0.3; S3 disks come from @strutvane/files), so no keys were invented.
+- `template/config/database.ts`: `connections: {}` with a documented example, and comments on
+  what is read from `.env` only (secrets, owner role, timeouts, opt-outs) and "checked on first
+  use, never at boot".
+- `template/config/app.ts`: `trustProxy: env.integer('TRUST_PROXY', 0)` (the framework reads
+  `app.trustProxy`; the key did nothing before).
+- `test/framework-env-keys.ts` (new): the framework's and Redis' keys, copied with their source
+  and date. `test/env.test.ts`: every key set in every one of the 648 renderings; process keys and
+  `STRUT_ENV_KEY` never listed; the `DB_REPORTS_*` example complete and commented; TRUST_PROXY a
+  number; opt-outs and owner role empty; timeouts 10s; Redis values and the prefix rule; secrets
+  (incl. every `*_URL` except `APP_URL`) empty. `test/render.test.ts` updated (SQLite now lists
+  the server keys). INSTALLER.md §3 and README updated.
+
+## Verified (this agent; coordinator re-run pending)
+- Integration suite against the framework packed from fw-env (dist built 11:46, newer than its
+  src): 6/8 passed, incl. strict type-check of the new configs, migrate, db:seed, migrate:status,
+  the app's tests and boot + `/up`. The 2 failures are the same as before (KNOWN BUG reminder;
+  `resources.json` drift with the newer framework), not about env.
+- Gate `npm ci` + `npm run ci` 3x on the final files: 76 passed, 8 skipped each time (the
+  integration suite skips: `../framework/dist` is older than its `src`).
+
+## Next
+- Commit + push with the personal identity; then re-vendor into create-strutvane.
+- When `v2/env-connections` changes a key, refresh `test/framework-env-keys.ts` (and the
+  installer's copy, `test/fixtures/framework-env-keys.ts`).
+
+---
+
+# fix/tenant-role-scopes: storage disk roots (2026-11-27, UNCOMMITTED on d2ed748)
+
+Follow-up from framework `v2/app-runtime` (cd6f01e): the framework now refuses at boot
+(`invalid_filesystems_config`) two local disks whose roots are the same folder or nested. The
+template had `local` at `storage/app` around `public` at `storage/app/public`, so every new app
+would have failed to start on that framework.
+
+## Done (all uncommitted: the office git identity was active, so the lead said no commits today)
+- `template/config/filesystems.ts`: `local.root` is `storage/app/private` (Laravel 11's layout);
+  the comment says why (the nesting rule). `public` stays `storage/app/public`.
+- `template/storage/app/private/.gitignore` (new: `*` + `!.gitignore`), listed in `skeleton.json`.
+- `template/storage/app/.gitignore` now also has `!private/`: without it git never looks inside
+  the ignored folder, so a fresh clone would lose `storage/app/private/`.
+- `README.md` and `template/README.md` name the two folders.
+- `test/filesystems-config.test.ts` (new, 7 tests): reads the disks from the file's syntax tree
+  (the template imports the unpublished framework, so it can't be run here); a mirror of the
+  framework's `assertSeparateRoot` (case-folded, trailing slash, `./`, sibling-prefix cases) that
+  refuses the old layout; the rendered config for all 648 answer combinations has no shared or
+  nested root; every disk folder ships its `.gitignore` in every rendering; `storage/app/.gitignore`
+  un-ignores each disk folder.
+
+## Verified (2026-11-27, by this agent; coordinator re-run pending)
+- Gate `npm ci` + `npm run ci` 3x green: 72 passed, 8 skipped (the integration suite skips because
+  `../framework/dist` is older than its `src`).
+- Integration suite against the framework packed from `v2/app-runtime` cd6f01e
+  (`STRUT_FRAMEWORK_TARBALL=...`): 6 of 8 passed, including boot + `/up`, `/api/health`, `/`.
+  The 2 failures are not about storage: (1) the "KNOWN BUG compat ^0.1" reminder test now fails
+  because the framework fixed that bug (delete that test once the framework is released);
+  (2) `template/.strutvane/resources.json` differs from what that framework generates (rerun with
+  `STRUT_UPDATE_GENERATED=1` once that framework is on `main`/npm, not before).
+- By hand in the rendered app with that framework: the old `storage/app` root stops
+  `node strut route:list` with the `invalid_filesystems_config` message; the new config boots.
+
+## Next
+- Commit (personal identity, `node scripts/identity-check.mjs` OK first), push, merge.
+- Then move create-strutvane's vendored pin (`npm run vendor:skeleton -- --ref <commit>`): the
+  installer still vendors ea31741 with the old `local: storage/app`, so apps it creates will fail to
+  boot on the new framework until the pin moves. Never hand-edit the installer's `skeleton/`.
+- The skeleton still names `node strut install:auth|files|redis` (README / config comments): no
+  `install:*` command exists in the framework yet (blueprint §3.3 convention; the framework has
+  `add <package>`).
+
+---
+
+# fix/tenant-role-scopes (2026-11-25, from v2/skeleton ea31741)
+
+Compatibility with `@strutvane/auth` 0.2.0-next.2 (auth branch `fix/hardening-2026-11-20`): role
+map entries without a `scope` are platform roles, team roles say `scope: 'tenant'`, the team
+creator holds the reserved `owner`, `admin` is platform-only.
+
+## Done
+- `template/config/auth.ts` (Recommended answers: teams off, registration off, as before) now
+  holds the role map: `admin` (`scope: 'global'`, `*` + exact user grants) and `member`
+  (`scope: 'global'`, view/create + own update/delete), the complete `wildcardExclude` list of
+  hub docs/07 §4.4, `newModelDefaults: 'inherit-role-patterns'`, `defaultRoles: []`, and a comment
+  on scopes, `owner` and the platform-only `admin` (with the teams-on shape as an example).
+  The installer's `configAuth` generates the same shape per answer (create-strutvane branch
+  `fix/tenant-role-scopes`).
+- `@strutvane/auth` range `^0.2.0-next.2` in `skeleton.json` and `template/package.json`.
+- `skeleton.json` notes and `INSTALLER.md` §2 say `config/auth.ts` carries the role map.
+- Tests: `test/auth-config.test.ts` (rendered verbatim; teams/registration off; explicit scopes;
+  admin global, no team roles while teams are off; no widening permission scope; patterns;
+  wildcard exclusions; only admin manages users; members change only their own records).
+- Checked once by hand (not in CI): the template map compiles with auth
+  `fix/hardening-2026-11-20` (da3c6f5) `compileRoleMap` / `engineConfigFrom` / `defineAuthConfig`.
+- No changeset: this repo is private, unpublished and has no Changesets setup.
+
+## Next
+- Merge into `v2/skeleton` / `main`, then move create-strutvane's vendored pin
+  (`npm run vendor:skeleton -- --ref <commit>`).
+- Hub docs/07 §4.4 still says a role's default scope is `'any'` (auth next.2: `'global'`).
+
+---
+
+# v2/skeleton: where this branch stands
+
+The first build of `strutvane-skeleton`: the app template (`template/`), the manifest
+(`skeleton.json`), the reference renderer (`src/`), tests, and the plan for create-strutvane
+(`INSTALLER.md`). Not pushed; not used by the installer yet.
+
+## Done
+- `template/`: a minimal Laravel-like app for the Recommended answers (layout in README.md),
+  checked against framework `main` 0.2.0-next.0 source and booted by the integration test.
+- `skeleton.json`: 11 answers, 11 placeholders, every template file with its mode and condition,
+  package.json rules, and the files the installer still writes itself.
+- `src/manifest.ts`, `src/render.ts`, `scripts/render.ts`: validation (all problems at once),
+  answer resolution (unknown answers refused), `@strut:if` blocks, placeholders (only safe
+  characters), package.json rules.
+- Tests: manifest validity and file inventory, placeholders over all 648 answer combinations,
+  `.env.example` coverage and "no secrets", app `.gitignore`, no Docker files, and the
+  integration test (render → install framework tarball → key:generate → tsc → migrate →
+  `.strutvane/` drift → db:seed → migrate:status → the app's own Vitest → boot → `/up`).
+
+- Reviewed by the `strutvane-ecosystem-guardian` agent (2026-11-18); fixed: `UserPolicy` grants
+  no `update`, `Object.hasOwn` for answer lookups, safe paths and structured conditions for
+  installer-only files (`whenText` is informational), stable `ManifestError` codes, no
+  `console.*` allowed by Biome, `public/storage` ignored, `LOG_LEVEL=info` in the example.
+  Not fixed here: the 0.2 packages are not on npm yet, so the default app cannot be installed
+  from the registry until the core train is published.
+
+## Open (in order)
+1. **Framework bugs found here (report to the framework; not fixable in this repo):**
+   - `package.json` `strutvane.compat` is `^0.1.0-next.0` in 0.2.0-next.0, so its own CLI refuses
+     the framework's commands (`migrate`, `db:seed`, `sync`, `start`, `dev`, `build`). Release
+     blocker. The integration test works around it inside `.work` only and has a `KNOWN BUG` test
+     that turns red once fixed: then delete `acceptCompatOnce()` and that test.
+   - `.strutvane/resources.json` lists internal tables (sessions, password_reset_tokens, cache,
+     cache_locks) as visible sidebar resources, against blueprint §5 "internal tables never get an
+     auto API or UI", and gives tables with a string primary key `primaryKey: "id"`. (The skeleton
+     now ships only `users`, so it does not trigger this.)
+   - `resources.json` takes `fillable` from the migration, not from the model: `users` gets
+     `email_verified_at` as fillable although `User` allows only name and email. If the generated
+     CRUD API trusts the manifest, a user could verify their own email. The skeleton's
+     `UserPolicy` therefore grants no `update`; the framework must use the model's list.
+   - The v2 `Application` opens no database connection: models work in `node strut` commands
+     (seeders), not yet in request handlers. No provider calls `useConnection` at boot.
+   - `ConfigOf` and `RoutesOf` are not exported, so an app cannot write the typed-registry
+     augmentation that `foundation/registry.ts` documents. The skeleton leaves it out.
+   - The migration replay sandbox has a fixed 10 s timeout (`DEFAULT_SANDBOX_TIMEOUT_MS`) that
+     the CLI cannot raise: on a heavily loaded machine `migrate:status` failed with "Replaying the
+     migrations took longer than 10000 ms" (gate run 2 of 2026-11-18). Needs a flag or env key.
+   - ADR-0022 logging is not wired: nothing reads `config/logging.ts` or `LOG_*` yet, and the
+     logger's levels (trace…fatal) differ from ADR-0022's RFC 5424 levels.
+2. **Auth overlap:** `@strutvane/auth` (v2/native-engine) ships SQL migrations that
+   `CREATE TABLE IF NOT EXISTS users` / `sessions`, and reads `config/app.ts` and
+   `config/database.ts` as plain objects, while the v2 framework uses `defineConfig` files.
+   Blueprint §6 says auth tables are app migrations. Decide who owns `users` before
+   `install:auth` runs against this skeleton.
+3. **UI variant not integration-tested:** `@strutvane/ui` and the designs are not on npm and their
+   peer range is `^0.1.0-next.1`, so for the full app only the rendering is tested (files,
+   placeholders, package.json rules); `resources/ui` has never been type-checked or built with
+   Vite. Add a second integration run once they publish. `@tanstack/*` as direct dependencies
+   follows what `@strutvane/ui/react` imports today *(unverified at runtime)*. Whether `node strut dev` mounts Vite for v2 `bootstrap/app.ts` apps is unverified.
+4. **Installer switch** (in create-strutvane, later): INSTALLER.md, including vendoring
+   `template/` + `src/` at a pinned tag with `.gitignore`/`.npmrc` renamed.
+5. **Move installer-appended `.env` keys** (Docker, mail, first admin, AI) into the template with
+   `@strut:if` blocks, so `.env.example` has one source.
+
+## Synced from strutvane-tooling (`app-template` profile)
+This repo is the `skeleton` target of strutvane-tooling's new `app-template` profile (tooling
+branch `feat/npx-and-app-template`, not merged yet). Synced, never edit here: `.editorconfig`,
+`.gitattributes`, `.gitignore` (library rules + `/.work/`, `*.tgz`), `.npmrc`, `biome.base.json`,
+`tsconfig.base.json` (app variant: no `isolatedDeclarations` / `declaration` /
+`declarationMap`), `.claude/ECOSYSTEM.md` + guardian agent + contribute skill,
+`.github/workflows/ci.yml` (verify on Linux/Windows/macOS × Node 24/26 with check-deps,
+check-code-rules, `npm audit signatures`, `npm run ci`; tests 3×; `npm audit --omit=dev` +
+TruffleHog), `.github/workflows/scorecard.yml`, `.github/dependabot.yml`,
+`.github/scripts/check-deps.mjs`, `.github/scripts/check-code-rules.mjs`. No release workflow,
+publint/attw or `RELEASE-READINESS.md`: nothing here is published.
+`tsconfig.json` and `biome.json` now extend the synced bases (`noConsole` stays `error` here).
+After the first sync: biome, tsc, vitest green (54 passed, 8 skipped: the integration suite,
+skipped with `STRUT_FRAMEWORK_TARBALL` pointing nowhere), check-deps and check-code-rules clean,
+`npm audit --omit=dev --audit-level=high` 0 *(agent-reported)*.
+Open: Dependabot watches only `/`, not `template/package.json` (the app's dependencies are bumped
+by hand with the framework train); the integration suite skips in CI until the framework is on npm.
+
+## How to verify
+```bash
+npm ci
+npm run ci                      # biome, tsc, vitest; 3x in a row
+# integration test, locally (needs packages/framework with dist built: npx tsdown there)
+npx vitest run test/integration.test.ts
+# after changing a migration: refresh template/.strutvane
+STRUT_UPDATE_GENERATED=1 npx vitest run test/integration.test.ts
+```
