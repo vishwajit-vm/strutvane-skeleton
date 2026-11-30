@@ -25,7 +25,7 @@ const READ_BY_FRAMEWORK: readonly string[] = [
 
 /** Keys whose value is a secret or holds one (a URL can carry a password): always empty. */
 const SECRET =
-  /^(APP_KEY|APP_PREVIOUS_KEYS)$|^(?!APP_URL$).*_URL$|PASSWORD|SECRET|TOKEN|WEBHOOK|_DSN$|API_KEY/
+  /^(APP_KEY|APP_PREVIOUS_KEYS)$|^(?!APP_URL$).*_URL$|PASSWORD|SECRET|TOKEN|WEBHOOK|_DSN$|API_KEY|ACCESS_KEY/
 
 /** A value that looks like key material: long and base64/hex-like. */
 const KEY_MATERIAL = /^(base64:)?[A-Za-z0-9+/=_-]{24,}$/
@@ -136,11 +136,25 @@ describe('.env.example', () => {
     expect(text).toMatch(/<app>:<environment>:/)
   })
 
-  it('sets no key that nothing reads', () => {
-    const answers = resolveAnswers(manifest, { database: 'postgres' })
-    const { set } = parseExample(exampleOf(renderSkeleton({ root: ROOT, manifest, answers })))
+  it('sets no key that nothing reads, for a server engine and for SQLite', () => {
     const known = new Set<string>([...configKeys, ...READ_BY_FRAMEWORK])
-    for (const key of set.keys()) expect(known.has(key), `${key} is read by nothing`).toBe(true)
+    for (const database of ['postgres', 'sqlite']) {
+      const answers = resolveAnswers(manifest, { database })
+      const { set } = parseExample(exampleOf(renderSkeleton({ root: ROOT, manifest, answers })))
+      for (const key of set.keys())
+        expect(known.has(key), `${key} is read by nothing (database=${database})`).toBe(true)
+    }
+  })
+
+  it('starts every block of keys with a comment saying what it is for', () => {
+    for (const { answers, files } of everyRendering()) {
+      const lines = exampleOf(files).split('
+')
+      lines.forEach((line, index) => {
+        if (/^[A-Z]/.test(line) && (lines[index - 1] ?? '') === '')
+          expect.fail(`${line} starts a block without a comment (database=${answers['database']})`)
+      })
+    }
   })
 
   it('holds no secret: secret keys are empty and no value looks like key material', () => {
