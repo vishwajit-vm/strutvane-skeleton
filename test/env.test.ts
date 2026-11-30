@@ -1,16 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import { resolveAnswers } from '../src/manifest.ts'
 import { type RenderedFile, renderSkeleton } from '../src/render.ts'
+import {
+  CONNECTION_SUFFIXES,
+  DEFAULT_CONNECTION_KEYS,
+  FRAMEWORK_DIRECT_KEYS,
+  NOT_ENV_FILE_KEYS,
+  REDIS_KEYS,
+} from './framework-env-keys.ts'
 import { everyRendering, manifest, ROOT, templateText, walk } from './helpers.ts'
 
 /**
- * Keys the framework reads straight from the environment (never through a config file), so
- * secrets stay out of the config tree: they must be documented in .env.example too.
+ * Keys read outside the template's config files (decision #132: every key is listed): the
+ * framework's own reads, the secrets it reads from the environment only (so they stay out of the
+ * config tree), and `@strutvane/redis`. The lists are copied from their sources
+ * (test/framework-env-keys.ts says where and when).
  */
-const READ_BY_FRAMEWORK = ['DB_PASSWORD', 'DB_URL', 'LOG_SLACK_WEBHOOK_URL'] as const
+const READ_BY_FRAMEWORK: readonly string[] = [
+  ...DEFAULT_CONNECTION_KEYS,
+  ...FRAMEWORK_DIRECT_KEYS,
+  'LOG_SLACK_WEBHOOK_URL',
+  ...REDIS_KEYS,
+]
 
-/** Keys whose value is a secret or holds one: always empty in .env.example. */
-const SECRET = /^(APP_KEY|APP_PREVIOUS_KEYS|DB_URL)$|PASSWORD|SECRET|TOKEN|WEBHOOK|_DSN$|API_KEY/
+/** Keys whose value is a secret or holds one (a URL can carry a password): always empty. */
+const SECRET =
+  /^(APP_KEY|APP_PREVIOUS_KEYS)$|^(?!APP_URL$).*_URL$|PASSWORD|SECRET|TOKEN|WEBHOOK|_DSN$|API_KEY/
 
 /** A value that looks like key material: long and base64/hex-like. */
 const KEY_MATERIAL = /^(base64:)?[A-Za-z0-9+/=_-]{24,}$/
@@ -64,14 +79,61 @@ describe('.env.example', () => {
     expect(configKeys.size).toBeGreaterThan(30)
   })
 
-  it('documents every key the config files and the framework read, for every answer combination', () => {
+  it('lists every key the config files, the framework and @strutvane/redis read, set (not commented), for every answer combination', () => {
     for (const { answers, files } of everyRendering()) {
-      const { documented } = parseExample(exampleOf(files))
+      const { set } = parseExample(exampleOf(files))
       for (const key of [...configKeys, ...READ_BY_FRAMEWORK])
-        expect(documented.has(key), `${key} is missing (database=${answers['database']})`).toBe(
-          true,
-        )
+        expect(set.has(key), `${key} is missing (database=${answers['database']})`).toBe(true)
     }
+  })
+
+  it('never lists process settings or the env:encrypt key', () => {
+    for (const { files } of everyRendering()) {
+      const { documented } = parseExample(exampleOf(files))
+      for (const key of NOT_ENV_FILE_KEYS) expect(documented.has(key), key).toBe(false)
+    }
+  })
+
+  it('shows an extra connection with every DB_<NAME>_* key, commented out (it needs config/database.ts too)', () => {
+    for (const { files } of everyRendering()) {
+      const { set, documented } = parseExample(exampleOf(files))
+      for (const suffix of CONNECTION_SUFFIXES) {
+        expect(documented.has(`DB_REPORTS_${suffix}`), suffix).toBe(true)
+        expect(set.has(`DB_REPORTS_${suffix}`), suffix).toBe(false)
+      }
+    }
+    expect(templateText('config/database.ts')).toMatch(/^ {2}connections: \{\},$/m)
+    expect(templateText('config/database.ts')).toContain("reports: { driver: 'pgsql' }")
+  })
+
+  it('keeps values that boot without a server: TRUST_PROXY a number, the opt-outs and the owner role empty', () => {
+    for (const { files } of everyRendering()) {
+      const { set } = parseExample(exampleOf(files))
+      expect(set.get('TRUST_PROXY'), 'TRUST_PROXY (empty stops the boot)').toMatch(/^\d+$/)
+      for (const key of [
+        'DB_UNSAFE_NO_TLS',
+        'DB_UNSAFE_PRIVILEGED_ROLE',
+        'DB_MIGRATION_URL',
+        'DB_MIGRATION_USERNAME',
+        'DB_MIGRATION_PASSWORD',
+      ])
+        expect(set.get(key), key).toBe('')
+      expect(set.get('DB_MIGRATION_LOCK_TIMEOUT')).toBe('10s')
+      expect(set.get('DB_MIGRATION_REPLAY_TIMEOUT')).toBe('10s')
+    }
+  })
+
+  it('lists Redis with working local values, says @strutvane/redis is needed, and keeps the prefix two-part or empty', () => {
+    const text = exampleOf(
+      renderSkeleton({ root: ROOT, manifest, answers: resolveAnswers(manifest) }),
+    )
+    const { set } = parseExample(text)
+    expect(set.get('REDIS_HOST')).toBe('127.0.0.1')
+    expect(set.get('REDIS_PORT')).toBe('6379')
+    expect(text).toContain('# Redis: these keys do nothing until @strutvane/redis is installed')
+    const prefix = set.get('REDIS_PREFIX') ?? ''
+    expect(prefix === '' || /^[a-z0-9_-]+:[a-z0-9_-]+:$/.test(prefix), prefix).toBe(true)
+    expect(text).toMatch(/<app>:<environment>:/)
   })
 
   it('sets no key that nothing reads', () => {

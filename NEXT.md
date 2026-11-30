@@ -1,3 +1,93 @@
+# fix/tenant-role-scopes: every `.env` key, decision #132 (2026-11-27, UNCOMMITTED on d2ed748)
+
+Framework side: branch `v2/env-connections` (worktree `strutvane-work/fw-env`, uncommitted),
+NEXT.md "Keys the skeleton .env.example and installer env.ts must list". Uncommitted like the
+storage fix below (the office git identity was active; no commits today).
+
+## Done
+- `template/.env.example`: every key is SET in every rendering (no more commented server keys for
+  SQLite), grouped with a comment each, secrets empty:
+  - Application + `TRUST_PROXY=0` (the framework refuses an EMPTY `TRUST_PROXY` at boot);
+  - the default connection: all 18 `DB_*` keys the framework reads, incl. `DB_MIGRATION_URL/
+    USERNAME/PASSWORD` (owner role for migrate/migrate:*/db:seed, with the `ALTER DEFAULT
+    PRIVILEGES` lines), `DB_MIGRATION_REPLAY_TIMEOUT=10s`, `DB_UNSAFE_NO_TLS` and
+    `DB_UNSAFE_PRIVILEGED_ROLE` (empty, explained as production opt-outs), the TLS rules;
+  - a commented extra connection `DB_REPORTS_*` with all 16 per-connection keys;
+  - Redis (all 13 `@strutvane/redis` keys, `REDIS_HOST=127.0.0.1`, `REDIS_PORT=6379`, empty
+    two-part `REDIS_PREFIX` per #135, "do nothing until @strutvane/redis is installed");
+  - mail/queue/broadcast/S3: a comment only. The framework reads none of these keys (Mail/Queue
+    facades arrive in 0.3; S3 disks come from @strutvane/files), so no keys were invented.
+- `template/config/database.ts`: `connections: {}` with a documented example, and comments on
+  what is read from `.env` only (secrets, owner role, timeouts, opt-outs) and "checked on first
+  use, never at boot".
+- `template/config/app.ts`: `trustProxy: env.integer('TRUST_PROXY', 0)` (the framework reads
+  `app.trustProxy`; the key did nothing before).
+- `test/framework-env-keys.ts` (new): the framework's and Redis' keys, copied with their source
+  and date. `test/env.test.ts`: every key set in every one of the 648 renderings; process keys and
+  `STRUT_ENV_KEY` never listed; the `DB_REPORTS_*` example complete and commented; TRUST_PROXY a
+  number; opt-outs and owner role empty; timeouts 10s; Redis values and the prefix rule; secrets
+  (incl. every `*_URL` except `APP_URL`) empty. `test/render.test.ts` updated (SQLite now lists
+  the server keys). INSTALLER.md §3 and README updated.
+
+## Verified (this agent; coordinator re-run pending)
+- Integration suite against the framework packed from fw-env (dist built 11:46, newer than its
+  src): 6/8 passed, incl. strict type-check of the new configs, migrate, db:seed, migrate:status,
+  the app's tests and boot + `/up`. The 2 failures are the same as before (KNOWN BUG reminder;
+  `resources.json` drift with the newer framework), not about env.
+- Gate `npm ci` + `npm run ci` 3x on the final files: 76 passed, 8 skipped each time (the
+  integration suite skips: `../framework/dist` is older than its `src`).
+
+## Next
+- Commit + push with the personal identity; then re-vendor into create-strutvane.
+- When `v2/env-connections` changes a key, refresh `test/framework-env-keys.ts` (and the
+  installer's copy, `test/fixtures/framework-env-keys.ts`).
+
+---
+
+# fix/tenant-role-scopes: storage disk roots (2026-11-27, UNCOMMITTED on d2ed748)
+
+Follow-up from framework `v2/app-runtime` (cd6f01e): the framework now refuses at boot
+(`invalid_filesystems_config`) two local disks whose roots are the same folder or nested. The
+template had `local` at `storage/app` around `public` at `storage/app/public`, so every new app
+would have failed to start on that framework.
+
+## Done (all uncommitted: the office git identity was active, so the lead said no commits today)
+- `template/config/filesystems.ts`: `local.root` is `storage/app/private` (Laravel 11's layout);
+  the comment says why (the nesting rule). `public` stays `storage/app/public`.
+- `template/storage/app/private/.gitignore` (new: `*` + `!.gitignore`), listed in `skeleton.json`.
+- `template/storage/app/.gitignore` now also has `!private/`: without it git never looks inside
+  the ignored folder, so a fresh clone would lose `storage/app/private/`.
+- `README.md` and `template/README.md` name the two folders.
+- `test/filesystems-config.test.ts` (new, 7 tests): reads the disks from the file's syntax tree
+  (the template imports the unpublished framework, so it can't be run here); a mirror of the
+  framework's `assertSeparateRoot` (case-folded, trailing slash, `./`, sibling-prefix cases) that
+  refuses the old layout; the rendered config for all 648 answer combinations has no shared or
+  nested root; every disk folder ships its `.gitignore` in every rendering; `storage/app/.gitignore`
+  un-ignores each disk folder.
+
+## Verified (2026-11-27, by this agent; coordinator re-run pending)
+- Gate `npm ci` + `npm run ci` 3x green: 72 passed, 8 skipped (the integration suite skips because
+  `../framework/dist` is older than its `src`).
+- Integration suite against the framework packed from `v2/app-runtime` cd6f01e
+  (`STRUT_FRAMEWORK_TARBALL=...`): 6 of 8 passed, including boot + `/up`, `/api/health`, `/`.
+  The 2 failures are not about storage: (1) the "KNOWN BUG compat ^0.1" reminder test now fails
+  because the framework fixed that bug (delete that test once the framework is released);
+  (2) `template/.strutvane/resources.json` differs from what that framework generates (rerun with
+  `STRUT_UPDATE_GENERATED=1` once that framework is on `main`/npm, not before).
+- By hand in the rendered app with that framework: the old `storage/app` root stops
+  `node strut route:list` with the `invalid_filesystems_config` message; the new config boots.
+
+## Next
+- Commit (personal identity, `node scripts/identity-check.mjs` OK first), push, merge.
+- Then move create-strutvane's vendored pin (`npm run vendor:skeleton -- --ref <commit>`): the
+  installer still vendors ea31741 with the old `local: storage/app`, so apps it creates will fail to
+  boot on the new framework until the pin moves. Never hand-edit the installer's `skeleton/`.
+- The skeleton still names `node strut install:auth|files|redis` (README / config comments): no
+  `install:*` command exists in the framework yet (blueprint §3.3 convention; the framework has
+  `add <package>`).
+
+---
+
 # fix/tenant-role-scopes (2026-11-25, from v2/skeleton ea31741)
 
 Compatibility with `@strutvane/auth` 0.2.0-next.2 (auth branch `fix/hardening-2026-11-20`): role

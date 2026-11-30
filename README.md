@@ -40,10 +40,10 @@ database/migrations/         users (sessions and cache use files; sign-in tables
 database/seeders/, factories/  DatabaseSeeder (strut:seeders markers) -> UserSeeder -> UserFactory
 routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in
 resources/ui/                React entry with @strutvane/ui and the chosen design (Crisp by default)
-storage/{app,framework,logs}/, bootstrap/cache/  kept empty with .gitignore files, like Laravel
+storage/{app/private,app/public,framework,logs}/, bootstrap/cache/  kept empty with .gitignore files, like Laravel
 .strutvane/                  generated from the migrations by node strut migrate; committed
 tests/feature, tests/unit    Vitest
-.env.example                 every key the config files read; no secrets
+.env.example                 every key the framework, the config files and @strutvane/redis read; no secrets
 ```
 
 No Docker file is ever committed here (ADR-0006). The local compose file and the opt-in production `Dockerfile` / `.devcontainer/` (ADR-0021) stay installer steps.

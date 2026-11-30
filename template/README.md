@@ -41,7 +41,7 @@ Columns live only in migrations. `migrate` applies them, then regenerates the ty
 <!-- @strut:if ui not none -->
 | `resources/ui/` | the React UI (`main.tsx`) and your theme overrides (`theme.css`) |
 <!-- @strut:endif -->
-| `storage/` | logs (`storage/logs`), uploaded files (`storage/app`), framework caches; never committed |
+| `storage/` | logs (`storage/logs`), uploaded files (private in `storage/app/private`, public in `storage/app/public`), framework caches; never committed |
 | `tests/` | `tests/feature` (boots the app) and `tests/unit` |
 | `strut.js` | the `node strut` command |
 

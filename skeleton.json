@@ -202,6 +202,7 @@
     { "path": "routes/api.ts", "mode": "copy" },
     { "path": "routes/web.ts", "mode": "copy" },
     { "path": "storage/app/.gitignore", "mode": "copy" },
+    { "path": "storage/app/private/.gitignore", "mode": "copy" },
     { "path": "storage/app/public/.gitignore", "mode": "copy" },
     { "path": "storage/framework/.gitignore", "mode": "copy" },
     { "path": "storage/framework/cache/.gitignore", "mode": "copy" },
