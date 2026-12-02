@@ -349,7 +349,7 @@ describe.skipIf(!('path' in source))(title, { timeout: 300_000 }, () => {
     )
   }, 560_000)
 
-  it('boots and answers /up, /api/v1/health and /', async () => {
+  it('boots and answers /up, /api/health and /', async () => {
     // The framework's own `start` (what `node strut start` hands over to), as one process, so
     // stopping it never leaves an orphaned server behind on Windows.
     const started = startServer(APP, port)
@@ -365,13 +365,13 @@ describe.skipIf(!('path' in source))(title, { timeout: 300_000 }, () => {
     }
     const up = await fetch(`${base}/up`)
     expect(await up.json()).toEqual({ status: 'ok' })
-    const health = await fetch(`${base}/api/v1/health`)
+    const health = await fetch(`${base}/api/health`)
     expect(health.status).toBe(200)
     expect(await health.json()).toEqual({ status: 'ok' })
     const home = await fetch(`${base}/`)
     expect(home.status).toBe(200)
     expect(await home.text()).toContain('<h1>skeleton-it</h1>')
-    const missing = await fetch(`${base}/api/v1/missing`)
+    const missing = await fetch(`${base}/api/missing`)
     expect(missing.status).toBe(404)
     expect(up.headers.get('x-content-type-options')).toBe('nosniff')
   }, 240_000)
@@ -381,7 +381,7 @@ describe.skipIf(!('path' in source))(title, { timeout: 300_000 }, () => {
  * Sign-in end to end (demo acceptance AUTH-1, AUTH-2, AUTH-3): an app rendered WITH sign-in, the
  * real framework and the auth package (`STRUT_AUTH_TARBALL`, an `npm pack` of strutvane-auth),
  * booted as a server: the skeleton registers auth's provider, auth accepts the skeleton's class
- * policy, `install:auth` copies the migrations, and `POST /api/v1/auth/sign-in` signs in.
+ * policy, `install:auth` copies the migrations, and `POST /api/auth/sign-in` signs in.
  */
 const AUTH_APP = join(WORK, 'it-auth-app')
 const authTarball = process.env['STRUT_AUTH_TARBALL']
@@ -465,7 +465,7 @@ describe.skipIf(!('path' in authSource))(
       )
     })
 
-    it('boots with the skeleton policy and signs in at /api/v1/auth/sign-in', async () => {
+    it('boots with the skeleton policy and signs in at /api/auth/sign-in', async () => {
       const started = startServer(AUTH_APP, port)
       server = started.child
       const base = `http://127.0.0.1:${port}`
@@ -476,13 +476,13 @@ describe.skipIf(!('path' in authSource))(
 ${started.output()}`)
       }
       const headers = { 'content-type': 'application/json', origin: base }
-      const wrong = await fetch(`${base}/api/v1/auth/sign-in`, {
+      const wrong = await fetch(`${base}/api/auth/sign-in`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ email: 'admin@example.test', password: `${password}x` }),
       })
       expect(wrong.status).toBe(401)
-      const signIn = await fetch(`${base}/api/v1/auth/sign-in`, {
+      const signIn = await fetch(`${base}/api/auth/sign-in`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ email: 'admin@example.test', password }),
@@ -494,10 +494,10 @@ ${started.output()}`)
         .getSetCookie()
         .map((c) => c.split(';')[0] ?? '')
         .join('; ')
-      const me = await fetch(`${base}/api/v1/auth/me`, { headers: { cookie } })
+      const me = await fetch(`${base}/api/auth/me`, { headers: { cookie } })
       expect(me.status).toBe(200)
-      // The old, unversioned path the UI used before UI-1 is not the auth API.
-      const legacy = await fetch(`${base}/api/auth/me`, { headers: { cookie } })
+      // The versioned path of 0.2.0-next.3..next.5 is not the auth API any more.
+      const legacy = await fetch(`${base}/api/v1/auth/me`, { headers: { cookie } })
       expect(legacy.status).toBe(404)
     }, 240_000)
   },

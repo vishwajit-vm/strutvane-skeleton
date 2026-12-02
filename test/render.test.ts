@@ -120,19 +120,23 @@ describe('answer-dependent files', () => {
     expect(none).toMatch(/\[\n {2}AppServiceProvider,\n\]/)
   })
 
-  it('UI-1/UI-2: the UI uses VITE_API_URL (default /api/v1), and asks for workspaces only with teams', () => {
+  it('UI-1/UI-2: the UI uses VITE_API_URL (default /api), and asks for workspaces only with teams', () => {
     const off = fileOf(render({ teams: false }), 'resources/ui/main.tsx')
-    expect(off).toContain("const apiUrl = import.meta.env['VITE_API_URL'] ?? '/api/v1'")
+    expect(off).toContain("const apiUrl = import.meta.env['VITE_API_URL'] ?? '/api'")
     expect(off).toContain('apiUrl={apiUrl}')
     expect(off).toContain('tenancy={false}')
     expect(off).not.toContain('@strut:')
     expect(fileOf(render({ teams: true }), 'resources/ui/main.tsx')).not.toContain('tenancy=')
   })
 
-  it('the API is served under /api/v1, matching auth and the UI', () => {
-    const files = render({})
-    expect(fileOf(files, 'bootstrap/app.ts')).toContain("apiPrefix: '/api/v1'")
-    expect(fileOf(files, 'tests/feature/health.test.ts')).toContain('/api/v1/health')
+  it('the API is served under /api, like Laravel, matching auth and the UI (never /api/v1)', () => {
+    for (const answers of [{}, { auth: 'none' }, { teams: true }] as const) {
+      const files = render(answers)
+      expect(fileOf(files, 'bootstrap/app.ts')).toContain("apiPrefix: '/api'")
+      expect(fileOf(files, 'tests/feature/health.test.ts')).toContain('http://localhost/api/health')
+      // No file of a new app names a versioned API: one prefix everywhere.
+      for (const file of files) expect(file.content, file.path).not.toContain('/api/v1')
+    }
   })
 
   it('SKEL-3: every app gets LF line endings (.gitattributes)', () => {
