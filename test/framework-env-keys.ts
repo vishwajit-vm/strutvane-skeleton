@@ -107,3 +107,42 @@ export const REDIS_KEYS: readonly string[] = [
   'REDIS_CONNECT_TIMEOUT',
   'REDIS_COMMAND_TIMEOUT',
 ]
+
+/**
+ * Mail and queues, new in framework 0.3 and read straight from the environment when the app has no
+ * `config/mail.ts` / `config/queue.ts` (the skeleton has neither). Source: the PUBLISHED
+ * `@strutvane/framework` 0.3.1 `dist/` (`mailConfigFromEnv`, the SMTP mailer's settings table,
+ * `createQueueManager`), read 2026-12-05 in the 0.3 acceptance app's node_modules.
+ */
+export const MAIL_KEYS: readonly string[] = [
+  'MAIL_MAILER',
+  'MAIL_URL',
+  'MAIL_SCHEME',
+  'MAIL_HOST',
+  'MAIL_PORT',
+  'MAIL_USERNAME',
+  'MAIL_PASSWORD',
+  'MAIL_ENCRYPTION',
+  'MAIL_TLS_CA',
+  'MAIL_ALLOW_PLAINTEXT',
+  'MAIL_TIMEOUT',
+  'MAIL_EHLO_DOMAIN',
+  'MAIL_LOG_BODIES',
+  'MAIL_FROM_ADDRESS',
+  'MAIL_FROM_NAME',
+]
+
+/** The queue's default connection (`sync` or `database`; empty: `database`). Same source. */
+export const QUEUE_KEYS: readonly string[] = ['QUEUE_CONNECTION']
+
+/**
+ * The HTTP server's limits, framework 0.3.1 (`SERVER_LIMIT_ENV` in `src/http/server.ts`, the same
+ * dist), with their defaults. Listed COMMENTED in `.env.example` (the defaults are right for most
+ * apps, and a value that is not a whole number stops the start), so they are documented, not set.
+ */
+export const SERVER_LIMIT_DEFAULTS: Readonly<Record<string, string>> = {
+  SERVER_HEADERS_TIMEOUT_MS: '15000',
+  SERVER_REQUEST_TIMEOUT_MS: '130000',
+  SERVER_MAX_HEADERS: '100',
+  SERVER_MAX_CONNECTIONS: '1024',
+}

@@ -104,6 +104,49 @@ describe('answer-dependent files', () => {
     expect(fileOf(files, 'resources/ui/main.tsx')).toContain("const design = designs['vivid']")
   })
 
+  it('F-17: with a UI, / is the UI (no server route, no welcome page); API-only apps keep the welcome page', () => {
+    for (const ui of ['admin', 'blank'] as const) {
+      const files = render({ ui })
+      const web = fileOf(files, 'routes/web.ts')
+      expect(web).toContain('export default defineRoutes(\n  // `/` belongs to the UI')
+      expect(web).not.toContain("router.get('/'")
+      expect(web).not.toContain('WelcomeController')
+      expect(files.map((file) => file.path)).not.toContain(
+        'app/http/controllers/welcome.controller.ts',
+      )
+    }
+    const api = render({ ui: 'none' })
+    const web = fileOf(api, 'routes/web.ts')
+    expect(web).toContain("(router) => [router.get('/', WelcomeController).name('welcome')],")
+    expect(web).not.toContain('belongs to the UI')
+    const welcome = fileOf(api, 'app/http/controllers/welcome.controller.ts')
+    expect(welcome).toContain('href="/api/health"')
+    expect(welcome).toContain('href="/up"')
+  })
+
+  it('F-25: a feature test migrates the test database (never DB_DATABASE) before it boots the app', () => {
+    const files = render({ testing: 'vitest' })
+    const helper = fileOf(files, 'tests/support/test-database.ts')
+    expect(helper).toContain('databaseSettings({ ...env, DB_DATABASE: test }, ROOT)')
+    expect(helper).toContain('DB_TEST_DATABASE is the same as DB_DATABASE')
+    expect(helper).toMatch(/for \(const key of \['DB_URL', 'DB_MIGRATION_URL'\]\)/)
+    // Only pending migrations: no fresh, reset, rollback or drop call (comments aside).
+    const code = helper
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('//'))
+      .join('\n')
+    expect(code).not.toMatch(/fresh|reset|rollback|drop/i)
+    expect(code).toContain('runMigrations(')
+    const health = fileOf(files, 'tests/feature/health.test.ts')
+    expect(health.indexOf('await migrateTestDatabase()')).toBeGreaterThan(-1)
+    expect(health.indexOf('await migrateTestDatabase()')).toBeLessThan(
+      health.indexOf('await app.boot()'),
+    )
+    expect(render({ testing: 'none' }).map((file) => file.path)).not.toContain(
+      'tests/support/test-database.ts',
+    )
+  })
+
   it('no sign-in means no auth config', () => {
     expect(render({ auth: 'none' }).map((file) => file.path)).not.toContain('config/auth.ts')
   })

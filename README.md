@@ -29,7 +29,7 @@ The app layout follows the v2 blueprint (hub `docs/18-v2-blueprint.md` §3.1) an
 strut.js                     node strut <command> (our php artisan)
 bootstrap/app.ts             Application.configure(...).withConfig().withProviders().withRouting().create()
 bootstrap/providers.ts       the providers that run at boot
-app/http/controllers/        welcome + health controllers (invokable)
+app/http/controllers/        health controller (invokable); a welcome page with links only without a UI
 app/http/middleware/, requests/
 app/models/user.ts           class User extends Model('users', { fillable, hidden })
 app/policies/user.policy.ts  deny by default
@@ -38,13 +38,14 @@ app/providers/auth-mail.provider.ts, app/mail/auth-mailer.ts  (with sign-in) whe
                              framework mail, storage/logs/mail.log in local, a setup error in production
 config/                      app, database, logging (ADR-0022), filesystems, cache, session (defineConfig);
                              tenancy, auth, ui (plain data the CLI reads too); index.ts registers them all
-database/migrations/         users (sessions and cache use files; sign-in tables come with install:auth)
+database/migrations/         users (sessions, cache and queue use files/sync; sign-in tables come with install:auth)
 database/seeders/, factories/  DatabaseSeeder (strut:seeders markers) -> UserSeeder -> UserFactory
-routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in
+routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in;
+                             with a UI, / is the UI (sign-in screen, then the admin's home page)
 resources/ui/                React entry with @strutvane/ui and the chosen design (Crisp by default)
 storage/{app/private,app/public,framework,logs}/, bootstrap/cache/  kept empty with .gitignore files, like Laravel
 .strutvane/                  generated from the migrations by node strut migrate; committed
-tests/feature, tests/unit    Vitest
+tests/feature, tests/unit    Vitest; tests/support/test-database.ts migrates DB_TEST_DATABASE first
 .env.example                 every key the framework, the config files and @strutvane/redis read; no secrets
 ```
 
