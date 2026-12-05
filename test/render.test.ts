@@ -112,7 +112,10 @@ describe('answer-dependent files', () => {
     for (const auth of ['email', 'magic-link']) {
       const providers = fileOf(render({ auth }), 'bootstrap/providers.ts')
       expect(providers).toContain("import auth from '@strutvane/auth/provider'")
-      expect(providers).toMatch(/\[\n {2}AppServiceProvider,\n {2}auth,\n\]/)
+      // The mail binding (app/providers/auth-mail.provider.ts) runs before auth, which needs it.
+      expect(providers).toMatch(
+        /\[\n {2}AppServiceProvider,\n {2}\/\/ [^\n]*\n {2}AuthMailServiceProvider,\n {2}auth,\n\]/,
+      )
       expect(providers).not.toContain('@strut:')
     }
     const none = fileOf(render({ auth: 'none' }), 'bootstrap/providers.ts')
@@ -120,19 +123,69 @@ describe('answer-dependent files', () => {
     expect(none).toMatch(/\[\n {2}AppServiceProvider,\n\]/)
   })
 
-  it('UI-1/UI-2: the UI uses VITE_API_URL (default /api/v1), and asks for workspaces only with teams', () => {
+  it('config/index.ts registers every config file, the plain-data ones included', () => {
+    for (const combo of [
+      { auth: 'email', ui: 'admin' },
+      { auth: 'magic-link', ui: 'none' },
+      { auth: 'none', ui: 'blank' },
+      { auth: 'none', ui: 'none' },
+    ]) {
+      const files = render(combo)
+      const index = fileOf(files, 'config/index.ts')
+      const where = JSON.stringify(combo)
+      expect(index, where).not.toContain('@strut:')
+      // Every config/*.ts file of the rendering is imported, and nothing it doesn't have.
+      const configs = files
+        .map((file) => file.path)
+        .filter((path) => /^config\/[a-z]+\.ts$/.test(path) && path !== 'config/index.ts')
+        .map((path) => path.slice('config/'.length, -'.ts'.length))
+      for (const name of configs)
+        expect(index, `${where}: ${name}`).toContain(`from './${name}.ts'`)
+      expect(index.match(/from '\.\/[a-z]+\.ts'/g)?.length, where).toBe(configs.length)
+      expect(index.includes('auth: defineConfig(() => authSettings)'), where).toBe(
+        combo.auth !== 'none',
+      )
+      expect(index.includes('ui: defineConfig(() => uiSettings)'), where).toBe(combo.ui !== 'none')
+      expect(index, where).toContain('tenancy: defineConfig(() => tenancySettings)')
+    }
+  })
+
+  it('with sign-in, auth mail is bound (AuthMailerToken); without it, no mail files', () => {
+    const files = render({ auth: 'email' })
+    const provider = fileOf(files, 'app/providers/auth-mail.provider.ts')
+    expect(provider).toContain('app.container.singleton(AuthMailerToken')
+    expect(provider).toContain("join(app.basePath, 'storage', 'logs', 'mail.log')")
+    expect(files.map((file) => file.path)).toContain('app/mail/auth-mailer.ts')
+    const none = render({ auth: 'none' }).map((file) => file.path)
+    expect(none).not.toContain('app/mail/auth-mailer.ts')
+    expect(none).not.toContain('app/providers/auth-mail.provider.ts')
+  })
+
+  it('--teams: the users table is shared on purpose ({ global: true }), so seeders can use it', () => {
+    const migration = fileOf(
+      render({ teams: true }),
+      'database/migrations/0001_01_01_000000_create_users_table.ts',
+    )
+    expect(migration).toMatch(/\},\s*\{ global: true \},?\s*\)/)
+  })
+
+  it('UI-1/UI-2: the UI uses VITE_API_URL (default /api), and asks for workspaces only with teams', () => {
     const off = fileOf(render({ teams: false }), 'resources/ui/main.tsx')
-    expect(off).toContain("const apiUrl = import.meta.env['VITE_API_URL'] ?? '/api/v1'")
+    expect(off).toContain("const apiUrl = import.meta.env['VITE_API_URL'] ?? '/api'")
     expect(off).toContain('apiUrl={apiUrl}')
     expect(off).toContain('tenancy={false}')
     expect(off).not.toContain('@strut:')
     expect(fileOf(render({ teams: true }), 'resources/ui/main.tsx')).not.toContain('tenancy=')
   })
 
-  it('the API is served under /api/v1, matching auth and the UI', () => {
-    const files = render({})
-    expect(fileOf(files, 'bootstrap/app.ts')).toContain("apiPrefix: '/api/v1'")
-    expect(fileOf(files, 'tests/feature/health.test.ts')).toContain('/api/v1/health')
+  it('the API is served under /api, like Laravel, matching auth and the UI (never /api/v1)', () => {
+    for (const answers of [{}, { auth: 'none' }, { teams: true }] as const) {
+      const files = render(answers)
+      expect(fileOf(files, 'bootstrap/app.ts')).toContain("apiPrefix: '/api'")
+      expect(fileOf(files, 'tests/feature/health.test.ts')).toContain('http://localhost/api/health')
+      // No file of a new app names a versioned API: one prefix everywhere.
+      for (const file of files) expect(file.content, file.path).not.toContain('/api/v1')
+    }
   })
 
   it('SKEL-3: every app gets LF line endings (.gitattributes)', () => {

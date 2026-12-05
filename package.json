@@ -1,6 +1,6 @@
 {
   "name": "strutvane-skeleton",
-  "version": "0.2.0-next.0",
+  "version": "0.3.0",
   "private": true,
   "description": "The application template that npm create strutvane installs (the role laravel/laravel plays for Laravel): template/ plus the skeleton.json manifest.",
   "license": "MIT",
@@ -33,5 +33,7 @@
     "typescript": "6.0.3",
     "vitest": "5.1.0"
   },
-  "allowScripts": {}
+  "allowScripts": {
+    "fsevents": false
+  }
 }

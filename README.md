@@ -8,7 +8,7 @@
 |---|---|
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
-| Framework | `@strutvane/framework` `^0.2.0-next.0` |
+| Framework | `@strutvane/framework` `^0.3.0` |
 | License | MIT |
 
 ## What is in here
@@ -34,8 +34,10 @@ app/http/middleware/, requests/
 app/models/user.ts           class User extends Model('users', { fillable, hidden })
 app/policies/user.policy.ts  deny by default
 app/providers/app.provider.ts
+app/providers/auth-mail.provider.ts, app/mail/auth-mailer.ts  (with sign-in) where auth's mail goes:
+                             framework mail, storage/logs/mail.log in local, a setup error in production
 config/                      app, database, logging (ADR-0022), filesystems, cache, session (defineConfig);
-                             tenancy, auth, ui (plain data read by the CLI and packages); index.ts
+                             tenancy, auth, ui (plain data the CLI reads too); index.ts registers them all
 database/migrations/         users (sessions and cache use files; sign-in tables come with install:auth)
 database/seeders/, factories/  DatabaseSeeder (strut:seeders markers) -> UserSeeder -> UserFactory
 routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in

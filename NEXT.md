@@ -1,3 +1,57 @@
+# fix/vapt-config-auth: config files really loaded, auth mail bound, teams seed (2026-12-05)
+
+On top of `fix/api-prefix-laravel` (PR #6). Found on a fresh generated app (2026-12-02).
+
+- **`config/index.ts` registers every config file** (now a `template` file): `auth` (with
+  sign-in), `tenancy` and `ui` (with a UI) are wrapped in `defineConfig(() => settings)`. Before,
+  only the defineConfig files were listed, so `config/auth.ts` never reached `app.settings.auth`:
+  the features, role map and limits chosen at install time were off at runtime. Auth 0.3.0 stops
+  the boot (`auth_config_not_loaded`) when the file exists but is not registered.
+- **Auth mail is bound**: `app/mail/auth-mailer.ts` + `app/providers/auth-mail.provider.ts` (with
+  sign-in), listed before `auth` in `bootstrap/providers.ts`. Real transport: sends. No transport
+  in local/testing: `storage/logs/mail.log`. No transport elsewhere: a setup error per mail (no
+  link written anywhere) and one warning at boot. Uses the framework 0.3 `MailManagerToken`.
+- **`users` is `{ global: true }`** (identity is not team data), so `--teams` apps can seed and
+  query users; with teams off nothing changes. `.strutvane/*` regenerated.
+- Ranges `^0.3.0` for framework, auth and ui (`skeleton.json`, `template/package.json`); repo
+  version 0.3.0 (private, no changesets). Root `allowScripts` denies `fsevents`: macOS CI failed at
+  `npm ci` with ESTRICTALLOWSCRIPTS (on `main` too).
+- **Design packages**: published design-crisp/vivid 0.2.0-next.1 peer-depend on
+  `@strutvane/ui ^0.2.0-next.1`; they need a release for ui 0.3 before apps with a UI install.
+- Tests: `test/render.test.ts` (index registers every config file; mail files only with sign-in;
+  users global), `test/auth-mailer.test.ts` (the three mailer paths, every mail kind),
+  `test/integration.test.ts` (2FA and verification routes 401 not 404; unverified sign-in 403 and
+  the mail in `storage/logs/mail.log`; a teams app migrates, seeds twice, serves
+  `/api/auth/tenants`). On the old template 4 render tests failed and the mailer suite could not
+  load.
+- Results (2026-12-05, Windows, Node 24): `npm ci`, then `npm run ci` 3x: green, 90 passed, 16
+  skipped (integration needs tarballs). Integration with the PUBLISHED framework 0.3.0 and an
+  `npm pack` of auth `fix/vapt-config-auth` (0.3.0): 16 of 16 passed (run 1 regenerated
+  `.strutvane/schema.json`, `"global": true` on users; run 2 without regeneration).
+- Next: merge after auth 0.3.0 is on npm (re-run the integration with the published auth);
+  then the installer re-vendors from the merged `main` commit.
+
+# fix/api-prefix-laravel: the API under /api, like Laravel (2026-12-02)
+
+Decision of the lead (2026-12-02): generated apps serve their API under `/api`, exactly like
+Laravel, never `/api/v1`. This undoes the 2026-11-30 `/api/v1` change made for the demo.
+
+- `template/bootstrap/app.ts`: `apiPrefix: '/api'` (stated explicitly so the installer's
+  `skeletonApiPrefix()` keeps reading it; it is also the framework's default), comment says how to
+  version it (`/api/v2` example) in three places together.
+- `routes/api.ts`, `health.controller.ts`, `welcome.controller.ts` (link `/api/health`),
+  `bootstrap/providers.ts`, `resources/ui/main.tsx` (`VITE_API_URL ?? '/api'`), template README,
+  `tests/feature/health.test.ts` (`/api/health`, `/api/does-not-exist`).
+- `test/render.test.ts`: `apiPrefix: '/api'` for three answer sets, and NO rendered file names
+  `/api/v1`. `test/integration.test.ts`: `/api/health`, sign-in at `/api/auth/*`, and
+  `/api/v1/auth/me` is not the auth API.
+- Needs `@strutvane/auth` with the `apiBase()` fix (auth PR `fix/api-prefix-laravel`): published
+  auth 0.2.0-next.3..next.5 puts auth at `/api/v1/auth` when the app has no `config/api.ts` (the
+  bare skeleton). Generated apps are safe either way: the installer writes `config/api.ts` with
+  `version: ''`.
+- Gate: `npm ci` + `npm run ci` green, 82 passed, 12 skipped (integration needs tarballs).
+- Next: merge the PR; then the installer re-vendors from the MERGED `main` commit.
+
 # release/0.2: everything integrated for the 0.2 train (2026-11-30)
 
 Branch `release/0.2`, cut from `fix/tenant-role-scopes` da1b1d3 (which contains `v2/skeleton`).
