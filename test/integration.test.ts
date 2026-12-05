@@ -413,7 +413,8 @@ describe.skipIf(!('path' in authSource))(
           ui: 'none',
           auth: 'email',
           database: 'sqlite',
-          testing: 'none',
+          // F-25: an app with sign-in and tests, whose own `npm test` must pass.
+          testing: 'vitest',
         },
         [source.path, authSource.path],
       )
@@ -454,6 +455,10 @@ describe.skipIf(!('path' in authSource))(
             'admin@example.test',
             '--name',
             'Admin',
+            // G-12: a usable account from the CLI (a role and a confirmed address).
+            '--role',
+            'admin',
+            '--verified',
             '--password-env',
             'IT_ADMIN_PASSWORD',
           ],
@@ -471,8 +476,7 @@ describe.skipIf(!('path' in authSource))(
             'auth:user:create',
             '--email',
             'unverified@example.test',
-            '--name',
-            'Unverified',
+            // No --name: the part before the @ (auth 0.3.1).
             '--password-env',
             'IT_ADMIN_PASSWORD',
           ],
@@ -482,23 +486,31 @@ describe.skipIf(!('path' in authSource))(
         ),
         'auth:user:create (unverified)',
       )
-      const db = new DatabaseSync(join(AUTH_APP, 'database', 'database.sqlite'))
+      const db = new DatabaseSync(join(AUTH_APP, 'database', 'database.sqlite'), { readOnly: true })
       try {
-        db.prepare('UPDATE users SET email_verified_at = NULL WHERE email = ?').run(
-          'unverified@example.test',
-        )
-        // auth:user:create makes an account whose address is not confirmed yet. With verification
-        // on (config/auth.ts, now really loaded) it must confirm before signing in: done here in
-        // the database, as clicking the mailed link would (the first admin from the installer's
-        // seeder is created confirmed).
-        db.prepare('UPDATE users SET email_verified_at = ? WHERE email = ?').run(
-          new Date().toISOString(),
-          'admin@example.test',
-        )
+        const rows = db
+          .prepare(
+            'SELECT email, name, email_verified_at FROM users WHERE email LIKE ? ORDER BY email',
+          )
+          .all('%@example.test') as { email: string; name: string; email_verified_at: unknown }[]
+        const admin = rows.find((row) => row.email === 'admin@example.test')
+        const unverified = rows.find((row) => row.email === 'unverified@example.test')
+        expect(admin?.email_verified_at).not.toBeNull()
+        expect(unverified?.name).toBe('unverified')
+        expect(unverified?.email_verified_at ?? null).toBeNull()
       } finally {
         db.close()
       }
     })
+
+    it("F-25: the app's own tests pass (npm test) once sign-in is installed", () => {
+      // Before: `IdentitySetupError: The auth tables … do not exist yet`, because nothing migrated
+      // the test database (DB_TEST_DATABASE). tests/support/test-database.ts now does.
+      expectOk(
+        run([join('node_modules', 'vitest', 'vitest.mjs'), 'run'], 540_000, AUTH_APP),
+        'vitest in the app with sign-in',
+      )
+    }, 560_000)
 
     it('boots with the skeleton policy and signs in at /api/auth/sign-in', async () => {
       const started = startServer(AUTH_APP, port)

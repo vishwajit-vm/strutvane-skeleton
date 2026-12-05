@@ -136,6 +136,13 @@ describe('config/auth.ts (Recommended answers)', () => {
     }
   })
 
+  it('#142: refuses common passwords, with the switch written out so an app can turn it off', () => {
+    expect((authConfig as { passwords?: { rejectCommon?: unknown } }).passwords?.rejectCommon).toBe(
+      true,
+    )
+    expect(templateText('config/auth.ts')).toMatch(/`rejectCommon: false` turns that off/)
+  })
+
   it('hands out no platform role by default', () => {
     expect(authConfig.defaultRoles).toEqual([])
     expect(authConfig.newModelDefaults).toBe('inherit-role-patterns')

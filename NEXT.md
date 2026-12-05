@@ -1,3 +1,29 @@
+# fix/0.3.x-acceptance: what a new 0.3 app shows, its .env, its own tests (2026-12-06)
+
+From the 0.3 acceptance run (hub `packages/_work/_acceptance/ACCEPTANCE-2026-12-05-0.3.md`).
+
+- **G-02 / F-17 `/`:** with a UI, `routes/web.ts` has no `/` route and the welcome controller is
+  not rendered, so `/` is the UI (the sign-in screen, then the admin's home page; @strutvane/ui
+  0.3.1 sends `/login` there after sign-in). API-only apps keep a welcome page with links
+  (`/api/health`, `/up`, next commands). `routes/web.ts` is now a `template` file.
+- **G-07 `.env.example`:** the stale "arrive with Strutvane 0.3" text is gone; every `MAIL_*` key
+  the framework 0.3.1 reads (`MAIL_MAILER=log`), `QUEUE_CONNECTION=sync`, the `SERVER_*` limits
+  commented with their defaults; the `CACHE_STORE` comment names `database` (`cache:table`), and
+  `config/cache.ts` configures a `database` store. Key lists sourced in `test/framework-env-keys.ts`.
+- **F-25 `npm test`:** `tests/support/test-database.ts` migrates `DB_TEST_DATABASE` (pending
+  migrations only; refuses an empty test database, one equal to `DB_DATABASE`, or a `DB_URL` /
+  `DB_MIGRATION_URL`) before `tests/feature/health.test.ts` boots the app. The framework CLI
+  ignores `APP_ENV=testing` for the database (the `.env` value wins), so a spawned
+  `APP_ENV=testing node strut migrate` would hit the dev database: never do that (framework issue).
+- **#142:** `config/auth.ts` writes `passwords: { rejectCommon: true }`.
+- **F-23:** no skeleton file fails typecheck; the failures are the framework's factories and the
+  `queue:table` migration (G-06). The UI variant's `defineRoutes([])` type-checks on 0.3.1.
+- Tests: render, env, auth-config (6 new; all 6 fail on efc35f3's template); integration (auth app
+  with `testing: 'vitest'` runs its own `npm test`; `auth:user:create --role admin --verified`).
+- Integration 2026-12-06 with framework 0.3.1 (npm pack) and auth fix/0.3.x-acceptance (npm pack):
+  17/17.
+- After merge: re-vendor into create-strutvane (`npm run vendor:skeleton`).
+
 # fix/vapt-config-auth: config files really loaded, auth mail bound, teams seed (2026-12-05)
 
 On top of `fix/api-prefix-laravel` (PR #6). Found on a fresh generated app (2026-12-02).

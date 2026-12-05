@@ -5,8 +5,11 @@ import {
   CONNECTION_SUFFIXES,
   DEFAULT_CONNECTION_KEYS,
   FRAMEWORK_DIRECT_KEYS,
+  MAIL_KEYS,
   NOT_ENV_FILE_KEYS,
+  QUEUE_KEYS,
   REDIS_KEYS,
+  SERVER_LIMIT_DEFAULTS,
 } from './framework-env-keys.ts'
 import { everyRendering, manifest, ROOT, templateText, walk } from './helpers.ts'
 
@@ -21,6 +24,8 @@ const READ_BY_FRAMEWORK: readonly string[] = [
   ...FRAMEWORK_DIRECT_KEYS,
   'LOG_SLACK_WEBHOOK_URL',
   ...REDIS_KEYS,
+  ...MAIL_KEYS,
+  ...QUEUE_KEYS,
 ]
 
 /** Keys whose value is a secret or holds one (a URL can carry a password): always empty. */
@@ -85,6 +90,34 @@ describe('.env.example', () => {
       for (const key of [...configKeys, ...READ_BY_FRAMEWORK])
         expect(set.has(key), `${key} is missing (database=${answers['database']})`).toBe(true)
     }
+  })
+
+  it('G-07: says nothing stale about 0.3, and documents every server limit commented with its default', () => {
+    for (const { files } of everyRendering()) {
+      const text = exampleOf(files)
+      expect(text).not.toMatch(/arrive with Strutvane 0\.3|reads none yet/)
+      const { set, documented } = parseExample(text)
+      for (const [key, value] of Object.entries(SERVER_LIMIT_DEFAULTS)) {
+        expect(text, key).toContain(`# ${key}=${value}
+`)
+        expect(documented.has(key)).toBe(true)
+        expect(set.has(key), `${key} must stay commented`).toBe(false)
+      }
+    }
+  })
+
+  it('G-07: queues and the cache start with values that need no tables, and say how to use the database', () => {
+    for (const { files } of everyRendering()) {
+      const text = exampleOf(files)
+      const { set } = parseExample(text)
+      expect(set.get('QUEUE_CONNECTION')).toBe('sync')
+      expect(set.get('CACHE_STORE')).toBe('file')
+      expect(set.get('MAIL_MAILER')).toBe('log')
+      expect(text).toContain('node strut queue:table, then node strut migrate')
+      expect(text).toContain('node strut cache:table, then node strut migrate')
+    }
+    // The database store the installer's "database" answer selects is configured.
+    expect(templateText('config/cache.ts')).toContain("database: { driver: 'database' }")
   })
 
   it('never lists process settings or the env:encrypt key', () => {
