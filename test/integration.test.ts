@@ -463,6 +463,41 @@ describe.skipIf(!('path' in authSource))(
         ),
         'auth:user:create',
       )
+      // A second account whose address is not confirmed yet (verification is on in config/auth.ts).
+      expectOk(
+        run(
+          [
+            'strut.js',
+            'auth:user:create',
+            '--email',
+            'unverified@example.test',
+            '--name',
+            'Unverified',
+            '--password-env',
+            'IT_ADMIN_PASSWORD',
+          ],
+          300_000,
+          AUTH_APP,
+          { IT_ADMIN_PASSWORD: password },
+        ),
+        'auth:user:create (unverified)',
+      )
+      const db = new DatabaseSync(join(AUTH_APP, 'database', 'database.sqlite'))
+      try {
+        db.prepare('UPDATE users SET email_verified_at = NULL WHERE email = ?').run(
+          'unverified@example.test',
+        )
+        // auth:user:create makes an account whose address is not confirmed yet. With verification
+        // on (config/auth.ts, now really loaded) it must confirm before signing in: done here in
+        // the database, as clicking the mailed link would (the first admin from the installer's
+        // seeder is created confirmed).
+        db.prepare('UPDATE users SET email_verified_at = ? WHERE email = ?').run(
+          new Date().toISOString(),
+          'admin@example.test',
+        )
+      } finally {
+        db.close()
+      }
     })
 
     it('boots with the skeleton policy and signs in at /api/auth/sign-in', async () => {
@@ -499,6 +534,139 @@ ${started.output()}`)
       // The versioned path of 0.2.0-next.3..next.5 is not the auth API any more.
       const legacy = await fetch(`${base}/api/v1/auth/me`, { headers: { cookie } })
       expect(legacy.status).toBe(404)
+    }, 240_000)
+
+    it('config/auth.ts is live: two-factor and verification routes answer 401, not 404', async () => {
+      // Before the fix config/index.ts did not list config/auth.ts, so auth ran with its defaults
+      // and these feature routes did not exist (404).
+      const base = `http://127.0.0.1:${port}`
+      for (const path of [
+        '/api/auth/user/two-factor-authentication',
+        '/api/auth/email/verification-notification',
+      ]) {
+        const response = await fetch(`${base}${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: base },
+          body: '{}',
+        })
+        expect(response.status, path).toBe(401)
+      }
+    }, 120_000)
+
+    it('with verification on, an unverified account cannot sign in, and the reminder mail is kept in storage/logs/mail.log', async () => {
+      const base = `http://127.0.0.1:${port}`
+      const signIn = await fetch(`${base}/api/auth/sign-in`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: base },
+        body: JSON.stringify({ email: 'unverified@example.test', password }),
+      })
+      expect(signIn.status).toBe(403)
+      expect(((await signIn.json()) as { code?: string }).code).toBe('email_not_verified')
+      // AuthMailerToken is bound (app/providers/auth-mail.provider.ts): in local development the
+      // verification mail, link included, lands in storage/logs/mail.log instead of nowhere.
+      const mailLog = join(AUTH_APP, 'storage', 'logs', 'mail.log')
+      // The mail is sent after the answer (auth never lets delivery change a response), so wait for
+      // the whole entry, not just the file: it can exist a moment before its text is written.
+      const read = (): string => (existsSync(mailLog) ? readFileSync(mailLog, 'utf8') : '')
+      const deadline = Date.now() + 30_000
+      while (!read().includes('Subject:') && Date.now() < deadline)
+        await new Promise((wait) => setTimeout(wait, 250))
+      const mail = read()
+      expect(mail).toContain('To: unverified@example.test')
+      expect(mail).toContain('Subject: Confirm your email address')
+      expect(mail).toMatch(/http:\/\/127\.0\.0\.1:\d+\/\S+/)
+    }, 120_000)
+  },
+)
+
+/**
+ * Teams end to end: an app rendered with teams, configured the way the
+ * installer writes `config/tenancy.ts` and `config/auth.ts` for the teams answer, seeds with the
+ * skeleton's UserSeeder (the ORM refused the `users` table before it was marked global) and boots
+ * with auth's team routes live.
+ */
+const TEAMS_APP = join(WORK, 'it-teams-app')
+
+describe.skipIf(!('path' in authSource))(
+  'path' in authSource
+    ? 'integration: a teams app seeds and boots with @strutvane/auth'
+    : `integration with teams (skipped: ${authSource.reason})`,
+  { timeout: 300_000 },
+  () => {
+    let port = 0
+    let server: ReturnType<typeof spawn> | undefined
+
+    beforeAll(async () => {
+      if (!('path' in source) || !('path' in authSource)) return
+      renderApp(
+        TEAMS_APP,
+        {
+          name: 'skeleton-teams-it',
+          ui: 'none',
+          auth: 'email',
+          teams: true,
+          database: 'sqlite',
+          testing: 'none',
+        },
+        [source.path, authSource.path],
+      )
+      // What the installer writes for "teams: yes" (create-strutvane tenancyConfig / configAuth).
+      const tenancy = join(TEAMS_APP, 'config', 'tenancy.ts')
+      writeFileSync(
+        tenancy,
+        readFileSync(tenancy, 'utf8').replace('enabled: false', 'enabled: true'),
+      )
+      const auth = join(TEAMS_APP, 'config', 'auth.ts')
+      writeFileSync(
+        auth,
+        readFileSync(auth, 'utf8')
+          .replace('teams: false', 'teams: true')
+          .replace('  roles: {', "  roles: {\n    owner: { scope: 'tenant', permissions: ['*'] },"),
+      )
+      port = await freePort()
+      writeLocalEnv(TEAMS_APP, port)
+      expectOk(run(['strut.js', 'key:generate'], 300_000, TEAMS_APP), 'node strut key:generate')
+    }, 600_000)
+
+    afterAll(() => {
+      server?.kill()
+    })
+
+    it('install:auth, migrate and db:seed (UserSeeder, twice) succeed with teams on', () => {
+      expect(readFileSync(join(TEAMS_APP, 'config', 'tenancy.ts'), 'utf8')).toContain(
+        'enabled: true',
+      )
+      expectOk(run(['strut.js', 'install:auth'], 300_000, TEAMS_APP), 'install:auth')
+      expectOk(run(['strut.js', 'migrate'], 300_000, TEAMS_APP), 'node strut migrate')
+      const seeded = expectOk(
+        run(['strut.js', 'db:seed'], 300_000, TEAMS_APP),
+        'node strut db:seed',
+      )
+      expect(seeded).toContain('UserSeeder')
+      expectOk(run(['strut.js', 'db:seed'], 300_000, TEAMS_APP), 'node strut db:seed (again)')
+      const db = new DatabaseSync(join(TEAMS_APP, 'database', 'database.sqlite'), {
+        readOnly: true,
+      })
+      try {
+        const row = db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number } | undefined
+        expect(row?.n).toBe(5)
+      } finally {
+        db.close()
+      }
+    })
+
+    it('boots with teams: the team routes exist (401 without a session, not 404)', async () => {
+      const started = startServer(TEAMS_APP, port)
+      server = started.child
+      const base = `http://127.0.0.1:${port}`
+      try {
+        await waitFor(`${base}/up`, 180_000)
+      } catch (error) {
+        throw new Error(`${error instanceof Error ? error.message : String(error)}
+${started.output()}`)
+      }
+      const tenants = await fetch(`${base}/api/auth/tenants`)
+      expect(tenants.status, started.output()).toBe(401)
     }, 240_000)
   },
 )
