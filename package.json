@@ -33,5 +33,7 @@
     "typescript": "6.0.3",
     "vitest": "5.1.0"
   },
-  "allowScripts": {}
+  "allowScripts": {
+    "fsevents": false
+  }
 }
