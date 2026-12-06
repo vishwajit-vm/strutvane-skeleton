@@ -1,3 +1,16 @@
+# feat/framework-0.4: the skeleton on the 0.4 core train (2026-12-06)
+
+- `skeleton.json` (`framework` and the package.json rules) and `template/package.json`: framework,
+  auth, ui, design-crisp and design-vivid all `^0.4.0`. The designs said `^0.2.0-next.0` before,
+  which no 0.3 release satisfied; new test in `test/manifest.test.ts` keeps every core-train
+  package on the framework line (it fails on origin/main's skeleton.json). README says 0.4.
+- Gate with `STRUT_FRAMEWORK_TARBALL` = local `npm pack` of framework 0.4.0 (main 44a8ed5, content
+  e9129fa) and `STRUT_AUTH_TARBALL` = `npm pack` of auth `feat/framework-0.4`,
+  `STRUTVANE_TEST_DOCKER=off`: the integration suites ran (migrate, seed, the apps' own tests,
+  boot) and `template/.strutvane/` matched what 0.4's `migrate` writes, so nothing else changed.
+- Merge after framework 0.4.0, ui, the designs and auth are on npm; then re-vendor into
+  create-strutvane (`npm run vendor:skeleton`).
+
 # fix/0.3.x-acceptance: what a new 0.3 app shows, its .env, its own tests (2026-12-06)
 
 From the 0.3 acceptance run (hub `packages/_work/_acceptance/ACCEPTANCE-2026-12-05-0.3.md`).

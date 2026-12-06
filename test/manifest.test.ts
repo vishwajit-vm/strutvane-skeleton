@@ -52,6 +52,29 @@ describe('skeleton.json', () => {
     expect(framework?.when).toBeUndefined()
   })
 
+  it('puts every core-train package on the framework line, in skeleton.json and template/', () => {
+    // The core train (framework, auth, ui, the designs) releases together, and a 0.x minor is a
+    // new line: auth, ui and the designs of another line refuse to install or run next to this
+    // framework (peer ranges, `strutvane.compat`). Before 0.4 the designs still said
+    // ^0.2.0-next.0 here, which no 0.3 release satisfied.
+    const train = [
+      '@strutvane/framework',
+      '@strutvane/auth',
+      '@strutvane/ui',
+      '@strutvane/design-crisp',
+      '@strutvane/design-vivid',
+    ]
+    const rules = manifest.packageJson.dependencies.filter((rule) => train.includes(rule.name))
+    expect(rules.map((rule) => rule.name).sort()).toEqual([...train].sort())
+    for (const rule of rules) expect(rule.value, rule.name).toBe(manifest.framework)
+    const template = JSON.parse(readFileSync(join(TEMPLATE, 'package.json'), 'utf8')) as {
+      readonly dependencies: Readonly<Record<string, string>>
+    }
+    for (const [name, range] of Object.entries(template.dependencies))
+      if (train.includes(name))
+        expect(range, `template/package.json ${name}`).toBe(manifest.framework)
+  })
+
   it('has only UTF-8 text files with LF line endings (no binary, no CRLF)', () => {
     for (const path of walk(TEMPLATE)) {
       const bytes = readFileSync(join(TEMPLATE, path))
