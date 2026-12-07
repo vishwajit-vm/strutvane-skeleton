@@ -38,7 +38,7 @@ app/providers/auth-mail.provider.ts, app/mail/auth-mailer.ts  (with sign-in) whe
                              framework mail, storage/logs/mail.log in local, a setup error in production
 config/                      app, database, logging (ADR-0022), filesystems, cache, session (defineConfig);
                              tenancy, auth, ui (plain data the CLI reads too); index.ts registers them all
-database/migrations/         users (sessions, cache and queue use files/sync; sign-in tables come with install:auth)
+database/migrations/         users (sessions, cache and queue use files/sync; sign-in tables come with node strut add auth)
 database/seeders/, factories/  DatabaseSeeder (strut:seeders markers) -> UserSeeder -> UserFactory
 routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in;
                              with a UI, / is the UI (sign-in screen, then the admin's home page)
