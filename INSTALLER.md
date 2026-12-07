@@ -78,7 +78,7 @@ The reference is `src/render.ts`. For each run:
 | `configAuth`, `tenancyConfig` | stay, as the generators of the two `answers` files |
 | `answerConfigFiles` (`config/api.ts`, `mail.ts`, `security.ts`, `monitoring.ts`, `permissions.ts`, `ai.ts`) | stay for now (installer-only files). `config/cache.ts` and `config/filesystems.ts` are **dropped** from it: the skeleton's typed versions replace them, and the answers become `.env` values (`CACHE_STORE`, `FILESYSTEM_DISK`) |
 | `CONFIG_CORS` (`config/cors.ts`) | dropped: CORS is off by default (blueprint §5.2) and the v2 framework configures it in `bootstrap/app.ts` middleware, not from this file (to re-check when CORS lands) |
-| `ADMIN_SEEDER`, `SAMPLE_DATA_SEEDER` | stay installer-only until `node strut install:auth` writes the first-admin seeder; they must use `@strutvane/framework/database` and the real `SeedContext` (section 5) |
+| `ADMIN_SEEDER`, `SAMPLE_DATA_SEEDER` | stay installer-only until `node strut add auth` writes the first-admin seeder; they must use `@strutvane/framework/database` and the real `SeedContext` (section 5) |
 | `env.ts` | keeps `.env`; `.env.example` comes from the skeleton plus the appended keys (section 3) |
 | `compose.ts`, `workflow-files.ts`, `AGENTS.md`, `strutvane.json`, local package copies | unchanged |
 
