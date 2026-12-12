@@ -7,6 +7,7 @@ import {
   FRAMEWORK_DIRECT_KEYS,
   MAIL_KEYS,
   NOT_ENV_FILE_KEYS,
+  QUERY_CANCEL_DEFAULTS,
   QUEUE_KEYS,
   REDIS_KEYS,
   SERVER_LIMIT_DEFAULTS,
@@ -153,6 +154,20 @@ describe('.env.example', () => {
         expect(set.get(key), key).toBe('')
       expect(set.get('DB_MIGRATION_LOCK_TIMEOUT')).toBe('10s')
       expect(set.get('DB_MIGRATION_REPLAY_TIMEOUT')).toBe('10s')
+    }
+  })
+
+  it('framework 0.5: server-side query cancel is off by default, with the proxy warning, and the limits at their defaults', () => {
+    for (const { answers, files } of everyRendering()) {
+      const text = exampleOf(files)
+      const { set } = parseExample(text)
+      for (const [key, value] of Object.entries(QUERY_CANCEL_DEFAULTS))
+        expect(set.get(key), `${key} (database=${answers['database']})`).toBe(value)
+      expect(text).toMatch(
+        /Keep it false behind PgBouncer\s+# in transaction pooling or a MySQL proxy/,
+      )
+      expect(text).toContain('0 to 86400000; 0 = none')
+      expect(text).toContain('DB_MAX_CANCELS (0 to 64)')
     }
   })
 

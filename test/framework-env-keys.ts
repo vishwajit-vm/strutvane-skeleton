@@ -10,6 +10,28 @@
  */
 
 /**
+ * Query cancellation, new in framework 0.5.0 (RFC-0014 §4), read per connection: `DB_<SUFFIX>` for
+ * the default connection and `DB_<NAME>_<SUFFIX>` for each extra one. `STATEMENT_TIMEOUT_MS`:
+ * 0–86400000, default 5000, 0 = none; `QUERY_CANCEL`: true/false, default false (keep it off behind
+ * PgBouncer transaction pooling or a MySQL proxy); `MAX_CANCELS`: 0–64, default 2. Source:
+ * framework branch `release/0.5.0` (worktree fw-050, 2de2c77), `src/database/config.ts`
+ * `databaseSettings` and its module table, read 2026-12-13. Not on npm yet: the template still
+ * depends on framework 0.4, which ignores these keys.
+ */
+export const QUERY_CANCEL_SUFFIXES: readonly string[] = [
+  'STATEMENT_TIMEOUT_MS',
+  'QUERY_CANCEL',
+  'MAX_CANCELS',
+]
+
+/** The defaults `.env.example` writes for the default connection (the framework's own defaults). */
+export const QUERY_CANCEL_DEFAULTS: Readonly<Record<string, string>> = {
+  DB_STATEMENT_TIMEOUT_MS: '5000',
+  DB_QUERY_CANCEL: 'false',
+  DB_MAX_CANCELS: '2',
+}
+
+/**
  * The default connection, read by `@strutvane/framework` itself (`src/database/config.ts`
  * `databaseSettings` / `migrationSettings`, `src/foundation/database.ts`,
  * `src/runtime/schema-commands.ts`). Source: framework branch `v2/env-connections` (worktree
@@ -35,6 +57,7 @@ export const DEFAULT_CONNECTION_KEYS: readonly string[] = [
   'DB_MIGRATION_REPLAY_TIMEOUT',
   'DB_UNSAFE_NO_TLS',
   'DB_UNSAFE_PRIVILEGED_ROLE',
+  ...QUERY_CANCEL_SUFFIXES.map((suffix) => `DB_${suffix}`),
 ]
 
 /**
@@ -59,6 +82,7 @@ export const CONNECTION_SUFFIXES: readonly string[] = [
   'MIGRATION_PASSWORD',
   'UNSAFE_NO_TLS',
   'UNSAFE_PRIVILEGED_ROLE',
+  ...QUERY_CANCEL_SUFFIXES,
 ]
 
 /**
