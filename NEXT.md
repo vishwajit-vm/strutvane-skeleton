@@ -1,3 +1,49 @@
+# feat/framework-0.5-env: the template's .env for framework 0.5.0 (2026-12-13)
+
+Framework 0.5.0 (`release/0.5.0`, worktree fw-050, 2de2c77; NOT on npm yet) adds query
+cancellation keys (RFC-0014 §4), read per connection in `src/database/config.ts`.
+
+- `template/.env.example`: `DB_STATEMENT_TIMEOUT_MS=5000` (0 to 86400000; 0 = none),
+  `DB_QUERY_CANCEL=false` (with the PgBouncer transaction pooling / MySQL proxy warning) and
+  `DB_MAX_CANCELS=2` (0 to 64), all at the framework's defaults, outside the database `@strut:if`
+  blocks (SQLite ignores them). The commented `DB_REPORTS_*` example lists the three suffixes too.
+- `test/framework-env-keys.ts`: `QUERY_CANCEL_SUFFIXES` (in `DEFAULT_CONNECTION_KEYS` as `DB_*`
+  and in `CONNECTION_SUFFIXES`) and `QUERY_CANCEL_DEFAULTS`, sourced and dated.
+  `test/env.test.ts`: new test (defaults, proxy warning, ranges). On the old `.env.example` 3 env
+  tests fail (every key listed, every `DB_<NAME>_*` suffix, the new one).
+- Add-ons: template `README.md` has "Adding a package" (`node strut add <name>` in every version;
+  `node strut install:<name>` from framework 0.5 for a package already in package.json);
+  `bootstrap/providers.ts` header says the same. Other comments keep `node strut add <name>`.
+- The framework range is still `^0.4.0` on purpose (0.5.0 is not published). Until the bump, a 0.4
+  app ignores the three keys.
+- **After framework 0.5.0 is on npm:** bump the template's framework dependency (`skeleton.json`
+  and `template/package.json`, with auth/ui/designs on the same line), run the integration suite
+  with `STRUT_FRAMEWORK_TARBALL` = `npm pack @strutvane/framework@0.5.0`, then re-vendor into
+  create-strutvane (`npm run vendor:skeleton`; the installer has no key list of its own, it ships
+  the vendored `.env.example`).
+
+## 2026-12-13 ~11:15 IST: the bump is blocked by the rest of the core train (checked with npm)
+
+- Framework 0.5.0 is on npm (`latest`, gitHead f2c0479, published 2026-12-13 05:25 UTC). The
+  branch already contains `origin/main` (eae5e15), so there was nothing to merge.
+- **Nothing else of the core train has a 0.5 release.** `npm view` on 2026-12-13: auth `latest`
+  0.4.1 (peer `@strutvane/framework ^0.4.0`, `strutvane.compat ^0.4.0`), ui 0.4.0 (peer
+  `^0.4.0`), design-crisp / design-vivid 0.4.0 (peer `@strutvane/ui ^0.4.0`). No auth 0.5 branch
+  on origin either.
+- So bumping only the framework breaks every app with sign-in or a UI, the default answers
+  included: `npm install` of `{framework ^0.5.0, auth ^0.4.0, ui ^0.4.0}` fails with `ERESOLVE`
+  (peer `@strutvane/framework@"^0.4.0"` from `@strutvane/auth@0.4.1`; reproduced 2026-12-13), and
+  `test/manifest.test.ts` ("every core-train package on the framework line") rightly fails. The
+  range was NOT bumped and no PR was opened.
+- **Unblock:** auth, ui, design-crisp and design-vivid release versions whose peer range and
+  `strutvane.compat` accept framework 0.5 (the core train releases together). Then bump all five
+  to that line here, run the integration suite with `STRUT_FRAMEWORK_TARBALL` = `npm pack
+  @strutvane/framework@0.5.0` and `STRUT_AUTH_TARBALL` = `npm pack` of that auth, gate 3×, PR.
+- **Framework 0.5.1 follow-up (not published yet; don't add before it is):** it adds
+  `DB_CLIENT_CHECK_INTERVAL_MS` and `DB_RELEASE_CEILING_MS`. Add both to `template/.env.example`
+  (at the framework's defaults, sourced in `test/framework-env-keys.ts`, also as `DB_<NAME>_*`
+  suffixes in the commented example) once 0.5.1 is on npm, then re-vendor into create-strutvane.
+
 # feat/framework-0.4: the skeleton on the 0.4 core train (2026-12-06)
 
 - `skeleton.json` (`framework` and the package.json rules) and `template/package.json`: framework,
