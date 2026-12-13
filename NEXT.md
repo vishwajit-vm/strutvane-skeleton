@@ -22,6 +22,28 @@ cancellation keys (RFC-0014 §4), read per connection in `src/database/config.ts
   create-strutvane (`npm run vendor:skeleton`; the installer has no key list of its own, it ships
   the vendored `.env.example`).
 
+## 2026-12-13 ~11:15 IST: the bump is blocked by the rest of the core train (checked with npm)
+
+- Framework 0.5.0 is on npm (`latest`, gitHead f2c0479, published 2026-12-13 05:25 UTC). The
+  branch already contains `origin/main` (eae5e15), so there was nothing to merge.
+- **Nothing else of the core train has a 0.5 release.** `npm view` on 2026-12-13: auth `latest`
+  0.4.1 (peer `@strutvane/framework ^0.4.0`, `strutvane.compat ^0.4.0`), ui 0.4.0 (peer
+  `^0.4.0`), design-crisp / design-vivid 0.4.0 (peer `@strutvane/ui ^0.4.0`). No auth 0.5 branch
+  on origin either.
+- So bumping only the framework breaks every app with sign-in or a UI, the default answers
+  included: `npm install` of `{framework ^0.5.0, auth ^0.4.0, ui ^0.4.0}` fails with `ERESOLVE`
+  (peer `@strutvane/framework@"^0.4.0"` from `@strutvane/auth@0.4.1`; reproduced 2026-12-13), and
+  `test/manifest.test.ts` ("every core-train package on the framework line") rightly fails. The
+  range was NOT bumped and no PR was opened.
+- **Unblock:** auth, ui, design-crisp and design-vivid release versions whose peer range and
+  `strutvane.compat` accept framework 0.5 (the core train releases together). Then bump all five
+  to that line here, run the integration suite with `STRUT_FRAMEWORK_TARBALL` = `npm pack
+  @strutvane/framework@0.5.0` and `STRUT_AUTH_TARBALL` = `npm pack` of that auth, gate 3×, PR.
+- **Framework 0.5.1 follow-up (not published yet; don't add before it is):** it adds
+  `DB_CLIENT_CHECK_INTERVAL_MS` and `DB_RELEASE_CEILING_MS`. Add both to `template/.env.example`
+  (at the framework's defaults, sourced in `test/framework-env-keys.ts`, also as `DB_<NAME>_*`
+  suffixes in the commented example) once 0.5.1 is on npm, then re-vendor into create-strutvane.
+
 # feat/framework-0.4: the skeleton on the 0.4 core train (2026-12-06)
 
 - `skeleton.json` (`framework` and the package.json rules) and `template/package.json`: framework,
