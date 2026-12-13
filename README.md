@@ -1,6 +1,6 @@
 # strutvane-skeleton
 
-> **Status: 0.2 (v2) in progress, on branch `v2/skeleton`.** Not used by `npm create strutvane` yet: [INSTALLER.md](INSTALLER.md) describes the switch, and [NEXT.md](NEXT.md) what is left.
+> **Status: on the 0.5 core train.** `npm create strutvane` (the [create-strutvane](https://github.com/vishwajit-vm/create-strutvane) installer) vendors this template and writes it into every new app. [INSTALLER.md](INSTALLER.md) records how the installer took it over, and [NEXT.md](NEXT.md) what changed last.
 
 **The application template that `npm create strutvane` installs**, the role [laravel/laravel](https://github.com/laravel/laravel) plays for Laravel. It is an app, not an npm package.
 
@@ -8,7 +8,7 @@
 |---|---|
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
-| Framework | `@strutvane/framework` `^0.4.0` |
+| Framework | `@strutvane/framework` `^0.5.0`, with `@strutvane/auth`, `@strutvane/ui` and the designs (`@strutvane/design-crisp`, `@strutvane/design-vivid`) on the same line |
 | License | MIT |
 
 ## What is in here
@@ -67,4 +67,11 @@ npm ci
 npm run ci        # biome check, tsc --noEmit, vitest run
 ```
 
-The integration test (`test/integration.test.ts`) needs a framework tarball. Until `@strutvane/framework` 0.2.0-next.0 is on npm it uses `npm pack` of a sibling `../framework` checkout (the hub's local layout, with `dist/` built), or `STRUT_FRAMEWORK_TARBALL=<path>`. Without either it is skipped, and its title says why.
+The integration test (`test/integration.test.ts`) installs the real framework into a rendered app, then type-checks, migrates, seeds, runs the app's own tests and boots it. It needs a framework tarball: `STRUT_FRAMEWORK_TARBALL=<path>`, or `npm pack` of a sibling `../framework` checkout (the hub's local layout, with `dist/` built). The sign-in suite also needs `STRUT_AUTH_TARBALL=<path>`. Without them the suites are skipped, and their titles say why. Before a merge, run it against the **published** versions the template depends on:
+
+```bash
+mkdir .work/packs
+npm pack @strutvane/framework@0.5.0 @strutvane/auth@0.5.0 --pack-destination .work/packs
+STRUT_FRAMEWORK_TARBALL=.work/packs/strutvane-framework-0.5.0.tgz \
+STRUT_AUTH_TARBALL=.work/packs/strutvane-auth-0.5.0.tgz npx vitest run test/integration.test.ts
+```

@@ -29,11 +29,12 @@ Columns live only in migrations. `migrate` applies them, then regenerates the ty
 
 ```text
 node strut add redis         install @strutvane/redis and run its installer
+node strut install:redis     run the installer of a package already in package.json
 ```
 
-From framework 0.5, `node strut install:<name>` also runs the installer of a package that is
-already in `package.json` (`npm install @strutvane/redis`, then `node strut install:redis`), like
-Laravel's `php artisan install:*`. `node strut add <name>` works with every framework version.
+`node strut install:<name>` is for a package you installed yourself (`npm install
+@strutvane/redis`, then `node strut install:redis`), like Laravel's `php artisan install:*`.
+`node strut list` shows the `install:` commands of the packages in `package.json`.
 
 ## Where things are
 
