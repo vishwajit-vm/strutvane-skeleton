@@ -18,8 +18,9 @@ template/        the app: a working Strutvane app for the default (Recommended) 
 skeleton.json    which files change with which answers: conditions, placeholders, package.json rules
 src/             the manifest reader and the reference renderer (what the installer does with it)
 scripts/         render.ts: render the template into a new folder
-test/            the manifest, placeholders, .env.example and "no Docker files" checks, and an
-                 integration test that installs the real framework and boots a rendered app
+test/            the manifest, placeholders, .env.example and "no Docker files" checks, strut.js in
+                 Docker mode (a fake docker records what it forwards), and an integration test that
+                 installs the real framework and boots a rendered app
 INSTALLER.md     how create-strutvane switches from its inline templates to this skeleton
 ```
 
