@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { resolveAnswers } from '../src/manifest.ts'
 import { type RenderedFile, renderSkeleton } from '../src/render.ts'
 import {
+  CONNECTION_0_5_1_DEFAULTS,
   CONNECTION_SUFFIXES,
   DEFAULT_CONNECTION_KEYS,
   FRAMEWORK_DIRECT_KEYS,
   MAIL_KEYS,
   NOT_ENV_FILE_KEYS,
+  QUERY_CANCEL_DEFAULTS,
   QUEUE_KEYS,
   REDIS_KEYS,
   SERVER_LIMIT_DEFAULTS,
@@ -153,6 +155,41 @@ describe('.env.example', () => {
         expect(set.get(key), key).toBe('')
       expect(set.get('DB_MIGRATION_LOCK_TIMEOUT')).toBe('10s')
       expect(set.get('DB_MIGRATION_REPLAY_TIMEOUT')).toBe('10s')
+    }
+  })
+
+  it('framework 0.5: server-side query cancel is off by default, with the proxy warning, and the limits at their defaults', () => {
+    for (const { answers, files } of everyRendering()) {
+      const text = exampleOf(files)
+      const { set } = parseExample(text)
+      for (const [key, value] of Object.entries(QUERY_CANCEL_DEFAULTS))
+        expect(set.get(key), `${key} (database=${answers['database']})`).toBe(value)
+      expect(text).toMatch(
+        /Keep it false behind PgBouncer\s+# in transaction pooling or a MySQL proxy/,
+      )
+      expect(text).toContain('0 to 86400000; 0 = none')
+      expect(text).toContain('DB_MAX_CANCELS (0 to 64)')
+    }
+  })
+
+  it('framework 0.5.1: the client check and the release ceiling at their defaults, marked 0.5.1+, with the PgBouncer advice', () => {
+    for (const { answers, files } of everyRendering()) {
+      const text = exampleOf(files)
+      const { set } = parseExample(text)
+      for (const [key, value] of Object.entries(CONNECTION_0_5_1_DEFAULTS)) {
+        expect(set.get(key), `${key} (database=${answers['database']})`).toBe(value)
+        // The comment right above the key names the framework version that reads it, because
+        // an app on 0.5.0 silently ignores it.
+        const lines = text.split('\n')
+        const at = lines.findIndex((line) => line.startsWith(`${key}=`))
+        const comment = lines
+          .slice(0, at)
+          .reverse()
+          .findIndex((line) => !line.startsWith('#'))
+        const block = lines.slice(at - (comment === -1 ? at : comment), at).join('\n')
+        expect(block, key).toContain('Framework 0.5.1+')
+      }
+      expect(text).toMatch(/Set it to 0 behind PgBouncer/)
     }
   })
 

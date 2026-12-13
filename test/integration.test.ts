@@ -7,8 +7,8 @@
  * 2. `npm pack` of the sibling checkout `../framework` (the hub's local layout), when its `dist/`
  *    is built and newer than its `src/`.
  *
- * Until @strutvane/framework 0.2.0-next.0 is on npm, CI has neither, so this suite is skipped
- * there with the reason in its title. Nothing here is committed: the app lives in the git-ignored
+ * CI has neither, so this suite is skipped there with the reason in its title; before a merge,
+ * point the variables at `npm pack` of the PUBLISHED framework and auth (README, "Quality gate"). Nothing here is committed: the app lives in the git-ignored
  * `.work/it-app` (not the OS temp folder, which the CLI refuses as a project root), and its
  * `node_modules` is reused between runs while the tarball and package.json stay the same.
  *

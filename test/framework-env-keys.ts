@@ -10,6 +10,48 @@
  */
 
 /**
+ * Query cancellation, new in framework 0.5.0 (RFC-0014 §4), read per connection: `DB_<SUFFIX>` for
+ * the default connection and `DB_<NAME>_<SUFFIX>` for each extra one. `STATEMENT_TIMEOUT_MS`:
+ * 0–86400000, default 5000, 0 = none; `QUERY_CANCEL`: true/false, default false (keep it off behind
+ * PgBouncer transaction pooling or a MySQL proxy); `MAX_CANCELS`: 0–64, default 2. Source:
+ * framework branch `release/0.5.0` (worktree fw-050, 2de2c77), `src/database/config.ts`
+ * `databaseSettings` and its module table, read 2026-12-13; published as `@strutvane/framework`
+ * 0.5.0 on 2026-12-13.
+ */
+export const QUERY_CANCEL_SUFFIXES: readonly string[] = [
+  'STATEMENT_TIMEOUT_MS',
+  'QUERY_CANCEL',
+  'MAX_CANCELS',
+]
+
+/** The defaults `.env.example` writes for the default connection (the framework's own defaults). */
+export const QUERY_CANCEL_DEFAULTS: Readonly<Record<string, string>> = {
+  DB_STATEMENT_TIMEOUT_MS: '5000',
+  DB_QUERY_CANCEL: 'false',
+  DB_MAX_CANCELS: '2',
+}
+
+/**
+ * Connection follow-ups, new in framework 0.5.1, read per connection like the keys above.
+ * `CLIENT_CHECK_INTERVAL_MS`: PostgreSQL 14+ `client_connection_check_interval`, 0–86400000 ms,
+ * default 1000, 0 = keep the server's setting (0 behind PgBouncer); `RELEASE_CEILING_MS`: the
+ * longest a released connection waits for its aborted statement, 0–86400000 ms, default 0 = none.
+ * Source: framework `main` after the 0.5.1 release commit (worktree fw-051, c8f8a42),
+ * `src/database/config.ts` `databaseSettings` and its module table, and CHANGELOG 0.5.1, read
+ * 2026-12-13. Framework 0.5.0 ignores both, so `.env.example` marks them "framework 0.5.1+".
+ */
+export const CONNECTION_0_5_1_SUFFIXES: readonly string[] = [
+  'CLIENT_CHECK_INTERVAL_MS',
+  'RELEASE_CEILING_MS',
+]
+
+/** The defaults `.env.example` writes for the 0.5.1 keys (the framework's own defaults). */
+export const CONNECTION_0_5_1_DEFAULTS: Readonly<Record<string, string>> = {
+  DB_CLIENT_CHECK_INTERVAL_MS: '1000',
+  DB_RELEASE_CEILING_MS: '0',
+}
+
+/**
  * The default connection, read by `@strutvane/framework` itself (`src/database/config.ts`
  * `databaseSettings` / `migrationSettings`, `src/foundation/database.ts`,
  * `src/runtime/schema-commands.ts`). Source: framework branch `v2/env-connections` (worktree
@@ -35,6 +77,8 @@ export const DEFAULT_CONNECTION_KEYS: readonly string[] = [
   'DB_MIGRATION_REPLAY_TIMEOUT',
   'DB_UNSAFE_NO_TLS',
   'DB_UNSAFE_PRIVILEGED_ROLE',
+  ...QUERY_CANCEL_SUFFIXES.map((suffix) => `DB_${suffix}`),
+  ...CONNECTION_0_5_1_SUFFIXES.map((suffix) => `DB_${suffix}`),
 ]
 
 /**
@@ -59,6 +103,8 @@ export const CONNECTION_SUFFIXES: readonly string[] = [
   'MIGRATION_PASSWORD',
   'UNSAFE_NO_TLS',
   'UNSAFE_PRIVILEGED_ROLE',
+  ...QUERY_CANCEL_SUFFIXES,
+  ...CONNECTION_0_5_1_SUFFIXES,
 ]
 
 /**
