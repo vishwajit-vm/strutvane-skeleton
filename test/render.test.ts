@@ -128,23 +128,35 @@ describe('answer-dependent files', () => {
     const files = render({ testing: 'vitest' })
     const helper = fileOf(files, 'tests/support/test-database.ts')
     expect(helper).toContain('databaseSettings({ ...env, DB_DATABASE: test }, ROOT)')
-    expect(helper).toContain('DB_TEST_DATABASE is the same as DB_DATABASE')
-    expect(helper).toMatch(/for \(const key of \['DB_URL', 'DB_MIGRATION_URL'\]\)/)
-    // Only pending migrations: no fresh, reset, rollback or drop call (comments aside).
+    // The env checks (empty, same as DB_DATABASE, a URL, a non-test name) run first.
+    expect(helper).toContain('const test = testDatabaseFrom(env)')
+    const guard = fileOf(files, 'tests/support/test-database-guard.ts')
+    expect(guard).toContain('DB_TEST_DATABASE is the same as DB_DATABASE')
+    expect(guard).toMatch(/for \(const key of \['DB_URL', 'DB_MIGRATION_URL'\]\)/)
+    // Code only, comments aside.
     const code = helper
       .split('\n')
       .filter((line) => !line.trimStart().startsWith('//'))
       .join('\n')
-    expect(code).not.toMatch(/fresh|reset|rollback|drop/i)
     expect(code).toContain('runMigrations(')
+    // S-01: the only destructive call is the rebuild (migrate:fresh), and it comes after the
+    // server confirmed the connected database is the test one. Never reset, rollback or a raw drop.
+    expect(code).not.toMatch(/resetMigrations|rollbackMigrations|refreshMigrations|DROP\s/)
+    expect(code.match(/freshMigrations\(/g)).toHaveLength(1)
+    expect(code.indexOf('await connectedDatabase(connection)')).toBeGreaterThan(-1)
+    expect(code.indexOf('await connectedDatabase(connection)')).toBeLessThan(
+      code.indexOf('await freshMigrations('),
+    )
     const health = fileOf(files, 'tests/feature/health.test.ts')
     expect(health.indexOf('await migrateTestDatabase()')).toBeGreaterThan(-1)
     expect(health.indexOf('await migrateTestDatabase()')).toBeLessThan(
       health.indexOf('await app.boot()'),
     )
-    expect(render({ testing: 'none' }).map((file) => file.path)).not.toContain(
-      'tests/support/test-database.ts',
-    )
+    // S-01: a hook timeout of its own (API-only apps get no installer vitest.config.ts).
+    expect(health).toMatch(/await app\.boot\(\)\n\}, 120_000\)/)
+    const without = render({ testing: 'none' }).map((file) => file.path)
+    expect(without).not.toContain('tests/support/test-database.ts')
+    expect(without).not.toContain('tests/support/test-database-guard.ts')
   })
 
   it('no sign-in means no auth config', () => {
