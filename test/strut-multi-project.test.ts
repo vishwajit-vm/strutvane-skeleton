@@ -1,0 +1,489 @@
+/**
+ * Several Strutvane projects on one computer, in Docker mode (create-strutvane issue #20). A fake
+ * `docker` (test/fake-docker.ts) stands in for the engine; ports are real: a test that needs a
+ * taken port listens on it itself.
+ *
+ * - The Docker name is this folder's own: a name another project folder's containers use is
+ *   refused before anything runs (two folders named "shop" never share containers).
+ * - Every published port is checked at `services:up` and before `dev` / `start`; a taken one moves
+ *   to a free port, saved in .env and printed; Docker's raw "port is already allocated" is never
+ *   shown.
+ * - A second `dev` restarts no container: with everything running, no `compose up` at all.
+ * - `services:destroy` removes exactly this project's containers, volumes and network, lists them
+ *   and asks first (`--yes` for scripts).
+ * - Docker's "What's next" hints are off for every docker call.
+ */
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { FAKE_DOCKER } from './fake-docker.ts'
+import { TEMPLATE } from './helpers.ts'
+
+let root = ''
+let fakeDocker = ''
+let counter = 0
+
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'mp1214-strut-'))
+  fakeDocker = join(root, 'fake-docker.cjs')
+  writeFileSync(fakeDocker, FAKE_DOCKER)
+})
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+const servers: Server[] = []
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map((server) => new Promise((done) => server.close(() => done(undefined)))),
+  )
+})
+
+/** Listen on a free 127.0.0.1 port (another program holding it); resolves to the port. */
+function holdPort(port = 0): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer()
+    server.once('error', fail)
+    server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+      servers.push(server)
+      const address = server.address()
+      done(typeof address === 'object' && address !== null ? address.port : 0)
+    })
+  })
+}
+
+/** A free port, released again (nothing listens on it). */
+async function freePort(): Promise<number> {
+  const port = await holdPort()
+  const server = servers.pop()
+  await new Promise((done) => server?.close(() => done(undefined)))
+  return port
+}
+
+/** A new Docker-mode project folder with this .env. */
+function project(env: string, name = 'shop'): string {
+  counter += 1
+  const folder = join(root, `p${counter}`, name)
+  mkdirSync(join(folder, 'docker'), { recursive: true })
+  copyFileSync(join(TEMPLATE, 'strut.js'), join(folder, 'strut.js'))
+  writeFileSync(
+    join(folder, 'strutvane.json'),
+    JSON.stringify({ answers: { docker: true, name: 'shop' } }),
+  )
+  writeFileSync(join(folder, '.env'), env)
+  return folder
+}
+
+interface Run {
+  readonly code: number
+  readonly output: string
+  readonly calls: string[][]
+  readonly hints: string[]
+}
+
+/** Run `node strut.js <args>` in `folder` with the fake docker (asynchronously: ports stay live). */
+function strut(folder: string, args: string[], env: Record<string, string> = {}): Promise<Run> {
+  const log = join(folder, 'docker.log')
+  const hints = join(folder, 'hints.log')
+  writeFileSync(log, '')
+  writeFileSync(hints, '')
+  rmSync(join(folder, 'fake-state.json'), { force: true })
+  const overridden = new Set(Object.keys(env).map((key) => key.toLowerCase()))
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !overridden.has(key.toLowerCase()) && !/^(FAKE_|STRUTVANE_IN_CONTAINER)/i.test(key),
+    ),
+  )
+  return new Promise((done) => {
+    const child = spawn(process.execPath, ['strut.js', ...args], {
+      cwd: folder,
+      env: {
+        ...inherited,
+        STRUT_CONTAINER_CLI: fakeDocker,
+        FAKE_LOG: log,
+        FAKE_HINTS_LOG: hints,
+        FAKE_STATE: join(folder, 'fake-state.json'),
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString()
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      output += chunk.toString()
+    })
+    child.once('close', (code) => {
+      const calls = readFileSync(log, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[])
+      const given = readFileSync(hints, 'utf8').split('\n').filter(Boolean)
+      done({ code: code ?? -1, output, calls, hints: given })
+    })
+  })
+}
+
+/** The compose sub-command of each `docker compose` call (after -p, --env-file and -f). */
+function composeCalls(calls: string[][]): string[][] {
+  return calls.filter((call) => call[0] === 'compose').map((call) => call.slice(7))
+}
+
+/** A compose config publishing these ports per service. */
+function config(ports: Record<string, number[]>): string {
+  return JSON.stringify({
+    services: Object.fromEntries(
+      Object.entries(ports).map(([service, list]) => [
+        service,
+        {
+          ports: list.map((port) => ({
+            host_ip: '127.0.0.1',
+            target: port,
+            published: String(port),
+          })),
+        },
+      ]),
+    ),
+  })
+}
+
+/** `docker ps` lines: name, service, state, folder (`{folder}` = this project's), ports. */
+function containers(
+  rows: { service: string; state?: string; port?: number; folder?: string }[],
+): string {
+  return `${rows
+    .map(
+      (row) =>
+        `shop-${row.service}-1\t${row.service}\t${row.state ?? 'running'}\t${row.folder ?? '{folder}'}\t${row.port === undefined ? '' : `127.0.0.1:${row.port}->${row.port}/tcp`}`,
+    )
+    .join('\n')}\n`
+}
+
+const ENV = 'COMPOSE_PROJECT_NAME=shop-1a2b3c\nDB_CONNECTION=mysql\n'
+
+describe('the Docker name belongs to this folder', () => {
+  it('refuses a name another folder’s containers use, before running anything, and suggests a name of its own', async () => {
+    const folder = project(ENV)
+    const other = resolve(root, 'elsewhere', 'shop', 'docker')
+    for (const command of [['migrate'], ['services:up'], ['dev'], ['services:destroy', '--yes']]) {
+      const result = await strut(folder, command, {
+        FAKE_CONTAINERS: containers([
+          { service: 'app', folder: other },
+          { service: 'db', folder: other },
+        ]),
+      })
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain(
+        'The Docker name "shop-1a2b3c" (COMPOSE_PROJECT_NAME in .env) is already used by another project folder',
+      )
+      expect(result.output).toContain(resolve(root, 'elsewhere', 'shop'))
+      // The same name a new project in this folder gets from create-strutvane.
+      const path = process.platform === 'win32' ? resolve(folder).toLowerCase() : resolve(folder)
+      const hash = createHash('sha256').update(path).digest('hex').slice(0, 6)
+      expect(result.output).toContain(`COMPOSE_PROJECT_NAME=shop-${hash}`)
+      // Only listings ran: no compose call, no exec, no removal.
+      expect(
+        result.calls.every((call) => call[0] === 'ps'),
+        command.join(' '),
+      ).toBe(true)
+    }
+  })
+
+  it('accepts its own containers, and containers without a folder label', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db', folder: '' }]),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(composeCalls(result.calls)).toEqual([['exec', '-T', 'app', 'node', 'strut', 'migrate']])
+  })
+
+  it.skipIf(process.platform !== 'win32')('compares Windows folders without case', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([
+        { service: 'app', folder: join(folder, 'docker').toUpperCase() },
+      ]),
+    })
+    expect(result.code, result.output).toBe(0)
+  })
+
+  it('says how to fix a Docker that does not answer', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'], { FAKE_FAIL_PS: '1' })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Docker is not answering')
+    expect(result.output).toContain('Start Docker Desktop')
+  })
+
+  it('a project without COMPOSE_PROJECT_NAME is sent to setup', async () => {
+    const folder = project('DB_CONNECTION=mysql\n')
+    const result = await strut(folder, ['services:up'])
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('COMPOSE_PROJECT_NAME is missing in .env. Run: npm run setup')
+    expect(result.calls).toEqual([])
+  })
+})
+
+describe('Docker hints are off', () => {
+  it('every docker call gets DOCKER_CLI_HINTS=false', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'])
+    expect(result.hints.length).toBeGreaterThan(0)
+    expect(new Set(result.hints)).toEqual(new Set(['false']))
+  })
+})
+
+describe('a second dev restarts no container', () => {
+  it('everything running with its ports: no compose up, straight to the server', async () => {
+    const [app, db, mail] = [await freePort(), await freePort(), await freePort()]
+    const folder = project(`${ENV}APP_PORT=${app}\nFORWARD_DB_PORT=${db}\n`)
+    for (const command of ['dev', 'start']) {
+      const result = await strut(folder, [command], {
+        FAKE_CONFIG: config({ app: [app], db: [db], mailpit: [mail] }),
+        FAKE_CONTAINERS: containers([
+          { service: 'app', port: app },
+          { service: 'db', port: db },
+          { service: 'mailpit', port: mail },
+        ]),
+      })
+      expect(result.code, result.output).toBe(0)
+      expect(composeCalls(result.calls)).toEqual([
+        ['config', '--format', 'json'],
+        ['exec', '-T', 'app', 'node', 'strut', command],
+      ])
+    }
+  })
+
+  it('a stopped service is started with a plain up: running ones are never recreated', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['dev'], {
+      FAKE_CONTAINERS: containers([
+        { service: 'app' },
+        { service: 'db', state: 'exited' },
+        { service: 'mailpit' },
+      ]),
+    })
+    expect(result.code, result.output).toBe(0)
+    const compose = composeCalls(result.calls)
+    expect(compose.filter((call) => call[0] === 'up')).toEqual([
+      ['up', '-d', '--wait', '--wait-timeout', '180'],
+    ])
+    expect(compose.flat()).not.toContain('--force-recreate')
+    for (const verb of ['down', 'restart', 'stop', 'rm', 'kill'])
+      expect(compose.map((call) => call[0])).not.toContain(verb)
+    expect(result.output).toContain('Services of shop-1a2b3c are running')
+  })
+
+  it('other commands never start or check services', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db', state: 'exited' }]),
+    })
+    expect(composeCalls(result.calls).map((call) => call[0])).toEqual(['exec'])
+  })
+
+  it('a running container that lost its published port is recreated, and only that one', async () => {
+    const [app, db] = [await freePort(), await freePort()]
+    const folder = project(`${ENV}APP_PORT=${app}\nFORWARD_DB_PORT=${db}\n`)
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ app: 'APP_PORT', db: 'FORWARD_DB_PORT' }),
+      FAKE_UP_UNBOUND: 'db',
+      FAKE_CONTAINERS: containers([{ service: 'app', port: app }, { service: 'db' }]),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toEqual([
+      ['up', '-d', '--wait', '--wait-timeout', '180'],
+      ['up', '-d', '--wait', '--wait-timeout', '180', '--no-deps', '--force-recreate', 'db'],
+    ])
+  })
+})
+
+describe('ports are checked at services:up, dev and start', () => {
+  it('a taken database port moves to a free one, saved in .env (other lines kept) and printed', async () => {
+    const taken = await holdPort()
+    const app = await freePort()
+    const folder = project(
+      `# comment stays\r\n${ENV.replace(/\n/g, '\r\n')}APP_PORT=${app}\r\nFORWARD_DB_PORT=${taken}\r\nOTHER=x\r\n`,
+    )
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ app: 'APP_PORT', db: 'FORWARD_DB_PORT' }),
+      FAKE_CONTAINERS: containers([
+        { service: 'app', state: 'exited' },
+        { service: 'db', state: 'exited' },
+      ]),
+    })
+    expect(result.code, result.output).toBe(0)
+    const env = readFileSync(join(folder, '.env'), 'utf8')
+    const moved = Number(/FORWARD_DB_PORT=(\d+)/.exec(env)?.[1])
+    expect(moved).toBeGreaterThan(taken)
+    expect(env).toBe(
+      `# comment stays\r\n${ENV.replace(/\n/g, '\r\n')}APP_PORT=${app}\r\nFORWARD_DB_PORT=${moved}\r\nOTHER=x\r\n`,
+    )
+    expect(result.output).toContain(
+      `Port ${taken} (db) is in use by another program, so this project now uses ${moved}: saved as FORWARD_DB_PORT=${moved} in .env.`,
+    )
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toHaveLength(1)
+  })
+
+  it('a taken app port moves APP_PORT and APP_URL together', async () => {
+    const taken = await holdPort()
+    const folder = project(`${ENV}APP_URL=http://localhost:${taken}\nAPP_PORT=${taken}\n`)
+    const result = await strut(folder, ['dev'], {
+      FAKE_PORTS: JSON.stringify({ app: 'APP_PORT' }),
+      FAKE_CONTAINERS: containers([{ service: 'app', state: 'exited' }]),
+    })
+    expect(result.code, result.output).toBe(0)
+    const env = readFileSync(join(folder, '.env'), 'utf8')
+    const moved = Number(/APP_PORT=(\d+)/.exec(env)?.[1])
+    expect(moved).toBeGreaterThan(taken)
+    expect(env).toContain(`APP_URL=http://localhost:${moved}\n`)
+    expect(result.output).toContain(`saved as APP_PORT=${moved}, APP_URL=http://localhost:${moved}`)
+  })
+
+  it('a missing key is added (Mailpit falls back to 8025 in the compose file)', async () => {
+    const taken = await holdPort()
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ mailpit: `FORWARD_MAILPIT_PORT:${taken}` }),
+      FAKE_CONTAINERS: containers([{ service: 'mailpit', state: 'exited' }]),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toMatch(/\nFORWARD_MAILPIT_PORT=\d+\n$/)
+  })
+
+  it('a port taken while the containers start is moved and retried; Docker’s raw error is not shown', async () => {
+    const port = await freePort()
+    const folder = project(`${ENV}FORWARD_DB_PORT=${port}\n`)
+    const raw = `Error response from daemon: driver failed programming external connectivity on endpoint shop-db-1: Bind for 127.0.0.1:${port} failed: port is already allocated\n`
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+      FAKE_CONTAINERS: containers([{ service: 'db', state: 'exited' }]),
+      FAKE_UP: JSON.stringify([
+        { code: 1, output: ` Container shop-db-1  Starting\n${raw}` },
+        { code: 0, output: ' Container shop-db-1  Started\n' },
+      ]),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(result.output).not.toContain('port is already allocated')
+    expect(result.output).toContain('Container shop-db-1  Starting')
+    expect(result.output).toContain(`Port ${port} (db) is in use by another program`)
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toHaveLength(2)
+    expect(
+      Number(/FORWARD_DB_PORT=(\d+)/.exec(readFileSync(join(folder, '.env'), 'utf8'))?.[1]),
+    ).toBeGreaterThan(port)
+  })
+
+  it('stops with a fix after a few tries, still without Docker’s raw error', async () => {
+    const port = await freePort()
+    const folder = project(`${ENV}FORWARD_DB_PORT=${port}\n`)
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+      FAKE_CONTAINERS: containers([{ service: 'db', state: 'exited' }]),
+      FAKE_UP: JSON.stringify([
+        {
+          code: 1,
+          output:
+            'Error response from daemon: Ports are not available: exposing port TCP 127.0.0.1:{FORWARD_DB_PORT} -> 0.0.0.0:0: listen tcp 127.0.0.1:{FORWARD_DB_PORT}: bind: Only one usage of each socket address\n',
+        },
+      ]),
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).not.toMatch(/ports are not available|only one usage/i)
+    expect(result.output).toContain('is taken by another program each time the containers start')
+    expect(result.output).toContain('FORWARD_DB_PORT')
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toHaveLength(4)
+  })
+
+  it('another failure points at the logs', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:up'], {
+      FAKE_CONTAINERS: containers([{ service: 'db', state: 'exited' }]),
+      FAKE_UP: JSON.stringify([{ code: 1, output: 'container shop-db-1 is unhealthy\n' }]),
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('container shop-db-1 is unhealthy')
+    expect(result.output).toContain('node strut services:logs')
+  })
+
+  it('an unknown services command lists the real ones', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destory'])
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Unknown command services:destory')
+    expect(result.output).toContain('services:destroy [--yes]')
+  })
+})
+
+describe('services:destroy removes this project’s Docker data only', () => {
+  const objects = {
+    FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db', state: 'exited' }]),
+    FAKE_MOUNTS: 'shop-1a2b3c_node-modules\nshop-1a2b3c_db-data\n0a1b2c3d4e5f\n',
+    FAKE_VOLUMES: 'shop-1a2b3c_db-data\nshop-1a2b3c_meilisearch-data\n',
+    FAKE_NETWORKS: 'shop-1a2b3c_default\n',
+  }
+
+  it('without --yes and without a terminal: lists everything, removes nothing', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destroy'], objects)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('This removes everything Docker holds for shop-1a2b3c')
+    expect(result.output).toContain('containers: shop-app-1, shop-db-1')
+    expect(result.output).toContain(
+      'volumes:    0a1b2c3d4e5f, shop-1a2b3c_db-data, shop-1a2b3c_meilisearch-data, shop-1a2b3c_node-modules',
+    )
+    expect(result.output).toContain('networks:   shop-1a2b3c_default')
+    expect(result.output).toContain('node strut services:destroy --yes')
+    expect(result.calls.some((call) => call.includes('rm'))).toBe(false)
+  })
+
+  it('--yes removes exactly those (containers with -v first), then checks and says what went', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destroy', '--yes'], objects)
+    expect(result.code, result.output).toBe(0)
+    const removals = result.calls.filter((call) => call.includes('rm'))
+    expect(removals).toEqual([
+      ['rm', '-f', '-v', 'shop-app-1', 'shop-db-1'],
+      [
+        'volume',
+        'rm',
+        '0a1b2c3d4e5f',
+        'shop-1a2b3c_db-data',
+        'shop-1a2b3c_meilisearch-data',
+        'shop-1a2b3c_node-modules',
+      ],
+      ['network', 'rm', 'shop-1a2b3c_default'],
+    ])
+    // Listings use the exact project label; nothing is removed by a name pattern.
+    for (const call of result.calls.filter((call) => call.includes('--filter')))
+      expect(call).toContain('label=com.docker.compose.project=shop-1a2b3c')
+    expect(result.output).toContain("Removed shop-1a2b3c's Docker data:")
+    expect(result.output).toContain('npm run setup')
+  })
+
+  it('nothing there: says so and removes nothing', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destroy', '--yes'], { FAKE_CONTAINERS: '' })
+    expect(result.code).toBe(0)
+    expect(result.output).toContain('Docker holds nothing for shop-1a2b3c')
+    expect(result.calls.some((call) => call.includes('rm'))).toBe(false)
+  })
+
+  it('what Docker would not remove is listed with its reason and the fix', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      ...objects,
+      FAKE_STICKY: '1',
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain("Some of shop-1a2b3c's Docker data could not be removed")
+    expect(result.output).toContain('docker said: volume is in use')
+  })
+})

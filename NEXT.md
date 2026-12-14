@@ -1,3 +1,39 @@
+# fix/multi-project-docker: several projects on one computer, Docker mode (2026-12-14)
+
+create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
+touch `template/tests/**` (skeleton#16 owns that).
+
+- **Done (strut.js, host side):**
+  - every docker call gets `DOCKER_CLI_HINTS=false` (no "What's next … Gordon" adverts);
+  - the Docker name must be this folder's own: `docker ps -a --filter label=com.docker.compose.project=<name>`
+    and the `com.docker.compose.project.working_dir` label; containers of another folder under the
+    same name stop every command before it runs, with a suggested `COMPOSE_PROJECT_NAME=<base>-<6 hex>`
+    (sha256 of the absolute folder, lower-cased on Windows: the same rule as create-strutvane's
+    `uniqueComposeName`);
+  - `services:up`, `dev`, `start`: `ensureServices()` reads the published ports from
+    `docker compose config --format json`, skips the ones a running container of this project already
+    publishes, moves a taken one to the next free port (APP_PORT moves APP_URL too; FORWARD_<SERVICE>_PORT
+    otherwise), saves it in `.env` (temp file + rename, other lines kept) and prints it; `compose up`
+    runs only when something is not running or moved; a port taken during `up` is moved and retried
+    (4 tries) and Docker's raw "port is already allocated" line is filtered from the output; a running
+    container that lost its binding is recreated alone (`--no-deps --force-recreate <svc>`);
+  - `services:destroy [--yes]`: lists the project's containers, every volume they mount, the volumes and
+    networks with the exact project label; asks (type the Docker name) or `--yes`; removes with
+    `rm -f -v`, `volume rm`, `network rm`; lists again and fails with the fix if anything is left;
+  - unknown `services:*` → the list of real ones.
+- **Done (strut.js, in the container):** a replacing `dev`/`start` writes `<mark>.replaced`, stops only the
+  old server's tree (not its `node strut`), which then prints `Stopped: another "npm run dev" of this
+  project took over …` and exits 0. Containers are never restarted by a second dev (no `compose up` when
+  everything runs).
+- **Tests:** `test/fake-docker.ts` (shared fake engine), `test/strut-multi-project.test.ts` (21), D-04 tests
+  extended (takeover note, exit 0, own Ctrl+C keeps no note). Windows: `npm ci` + `npm run ci` exit 0,
+  130 passed / 23 skipped. Linux (`node:24` container `mp1214-skeltest`, --rm): strut-docker + multi-project
+  37 passed / 1 skipped (the Windows-only case test).
+- **Next:** real-Docker proof (three projects, see hub `_acceptance/ACCEPTANCE-2026-12-14-multi-project.md`);
+  re-vendor into create-strutvane after this branch's last commit.
+- **How to verify:** `npm ci; npm run ci`; Linux: the docker run line in the D-04 note below, with
+  `test/strut-multi-project.test.ts` added.
+
 # fix/docker-acceptance-1213: strut.js in Docker mode (2026-12-14)
 
 From the Docker-mode acceptance run (hub `packages/_work/_acceptance/ACCEPTANCE-2026-12-13-docker.md`).
