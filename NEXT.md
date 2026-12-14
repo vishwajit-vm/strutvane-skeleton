@@ -1,3 +1,43 @@
+# fix/docker-acceptance-1213: strut.js in Docker mode (2026-12-14)
+
+From the Docker-mode acceptance run (hub `packages/_work/_acceptance/ACCEPTANCE-2026-12-13-docker.md`).
+Branch off `origin/main` 96006e8. PR to `main`, not merged.
+
+- **D-01 `--password-env`:** on the host, a forwarded framework command's `--<word>-env NAME` /
+  `--<word>-env=NAME` flags add `-e NAME` to `docker compose exec` (the name only: docker reads the
+  value from this computer's environment, so it is on no command line). Never the whole
+  environment; scanning stops at `--`; pass-throughs (`npm|npx|node|shell`) are not scanned; the
+  framework's own `--env <name>` (a .env file) does not match. A value that is not a variable name
+  stops with a message that never prints it (it may be the password typed by mistake); names the
+  container needs (PATH, HOME, NODE_OPTIONS, LD_*, STRUTVANE_*, ...) are refused.
+- **D-04 left-over dev server:** inside the container (`STRUTVANE_IN_CONTAINER=1`, Linux /proc),
+  `dev` and `start` leave an empty mark `<pid>-<start time>` in the container's `/tmp/strutvane-servers/`;
+  the next `dev`/`start` stops a still-running one (its process tree and, if it leads one, its group:
+  SIGTERM, SIGKILL after 10 s) and says so. The start time proves the pid was not reused. Host
+  side unchanged: works the same from Windows, macOS and Linux because it all runs in the container.
+- **D-05:** `test` = `node strut npm exec --no -- vitest run`, `typecheck` = `node strut npm exec --no
+  -- tsc --noEmit` (`template/package.json` and the `skeleton.json` rule). Docker mode runs them in
+  the container; `--no` means npm never downloads a missing tool.
+- **D-09:** `DB_SHELL.pgsql` logs in as the database owner from .env (`STRUT_DB_OWNER` /
+  `STRUT_DB_OWNER_PASSWORD` = `DB_MIGRATION_USERNAME/PASSWORD`) on `STRUT_DB_NAME` (`DB_DATABASE`),
+  falling back to `POSTGRES_USER`/`PGDATABASE` (create-strutvane PR #18) and then `postgres`.
+  Password through `PGPASSWORD` inside the container, never an argument.
+- **D-15:** template README: ports come from `.env` (`APP_URL`/`APP_PORT`; with Docker
+  `FORWARD_MAILPIT_PORT`, `FORWARD_DB_PORT`), plus a Docker paragraph (`docker is true` block).
+- **Tests:** `test/strut-docker.test.ts` (16; fake docker like create-strutvane's
+  `strut-forwarding.test.ts`). The D-04 tests (4) need Linux, the D-09 script test needs `sh`, so
+  Windows skips 5.
+- **Verified (2026-12-14):** `npm ci` + `npm run ci` 3x on Windows: 109 passed, 22 skipped (17
+  integration without tarballs + 5 POSIX-only). `test/strut-docker.test.ts` in a throwaway
+  `node:24` container: 16/16. By hand with real Docker on Windows: D-01 through a real
+  `docker compose exec` (a fake framework saw the variable; bad name refused); D-04 with
+  `docker exec` and the host client killed: the server kept running (reproduced), the next `dev`
+  stopped it and took the port. Host-mode `npm test` / `npm run typecheck` through `node strut`.
+- **Not verified:** a real generated app (real framework `dev`, Vite) in Docker; macOS/Linux hosts;
+  `db:shell` against a real PostgreSQL container.
+- **After merge:** re-vendor into create-strutvane (`npm run vendor:skeleton -- --ref <main sha>`);
+  its `test/env-and-templates.test.ts` expects `test: 'vitest run'` and must follow.
+
 # feat/core-0.5: the skeleton on the 0.5 core train (2026-12-13)
 
 Branch off `origin/main` eae5e15, with `feat/framework-0.5-env` (0d57121, 3ebc7c3: the 0.5.0
