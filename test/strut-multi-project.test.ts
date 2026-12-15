@@ -22,6 +22,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -76,8 +77,12 @@ async function freePort(): Promise<number> {
   return port
 }
 
-/** A new Docker-mode project folder with this .env. */
-function project(env: string, name = 'shop'): string {
+/**
+ * A new Docker-mode project folder with this .env. Like create-strutvane, it records that the
+ * Docker name was generated for this folder (.strutvane/local/docker-name.json), unless
+ * `recorded` is false (a project from an older installer, or a name typed by hand).
+ */
+function project(env: string, name = 'shop', recorded = true): string {
   counter += 1
   const folder = join(root, `p${counter}`, name)
   mkdirSync(join(folder, 'docker'), { recursive: true })
@@ -87,7 +92,18 @@ function project(env: string, name = 'shop'): string {
     JSON.stringify({ answers: { docker: true, name: 'shop' } }),
   )
   writeFileSync(join(folder, '.env'), env)
+  const docker = /^COMPOSE_PROJECT_NAME=(.+)$/m.exec(env)?.[1]
+  if (recorded && docker !== undefined) record(folder, docker)
   return folder
+}
+
+/** Write the name record create-strutvane writes when it claims a Docker name. */
+function record(folder: string, name: string, at = folder, generated = true): void {
+  mkdirSync(join(folder, '.strutvane', 'local'), { recursive: true })
+  writeFileSync(
+    join(folder, '.strutvane', 'local', 'docker-name.json'),
+    JSON.stringify({ name, folder: realpathSync.native(at), generated }),
+  )
 }
 
 interface Run {
@@ -825,17 +841,17 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
   }
 
   it('services:up says the plain name may be shared, and how to change it keeping the data', async () => {
-    const folder = project(PLAIN)
+    const folder = project(PLAIN, 'shop', false)
     const result = await strut(folder, ['services:up'])
     expect(result.code, result.output).toBe(0)
     expect(result.output).toContain(
-      'the Docker name "shop" (COMPOSE_PROJECT_NAME in .env) has no code of its own',
+      'the Docker name "shop" (COMPOSE_PROJECT_NAME in .env) was not made for this project',
     )
     expect(result.output).toContain('keeping its data: node strut services:rename')
   })
 
   it('destroy and down --volumes under a plain name ignore --yes / --force: the name must be typed', async () => {
-    const folder = project(PLAIN)
+    const folder = project(PLAIN, 'shop', false)
     writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
     for (const command of [
       ['services:destroy', '--yes'],
@@ -844,16 +860,14 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
     ]) {
       const result = await strut(folder, command, objects)
       expect(result.code, command.join(' ')).toBe(1)
-      expect(result.output).toContain(
-        'has no code of its own, so another project folder may use it too',
-      )
+      expect(result.output).toContain('so another project folder may use it too')
       expect(result.output).toContain('--yes and --force are not enough')
       expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
     }
   })
 
   it('services:rename copies each named volume to the new name, then writes .env; the old ones stay', async () => {
-    const folder = project(PLAIN)
+    const folder = project(PLAIN, 'shop', false)
     writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
     const result = await strut(folder, ['services:rename', '--yes'], objects)
     expect(result.code, result.output).toBe(0)
@@ -890,11 +904,19 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
       ])
     }
     expect(result.calls.some((call) => call[0] === 'volume' && call[1] === 'rm')).toBe(false)
-    expect(result.output).toContain('docker volume rm shop_db-data shop_node-modules')
+    expect(result.output).toContain(
+      'The volumes under the old name are kept: shop_db-data, shop_node-modules',
+    )
+    expect(result.output).not.toContain('docker volume rm')
+    // The new name is recorded as generated for this folder: no typed confirmation needed now.
+    const saved = JSON.parse(
+      readFileSync(join(folder, '.strutvane', 'local', 'docker-name.json'), 'utf8'),
+    )
+    expect(saved).toEqual({ name: fresh, folder: realpathSync.native(folder), generated: true })
   })
 
   it('a copy that fails removes the new volumes again and leaves .env as it was', async () => {
-    const folder = project(PLAIN)
+    const folder = project(PLAIN, 'shop', false)
     writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
     const result = await strut(folder, ['services:rename', '--yes'], {
       ...objects,
@@ -909,7 +931,7 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
   })
 
   it('without --yes and without a terminal: says what it would do, changes nothing', async () => {
-    const folder = project(PLAIN)
+    const folder = project(PLAIN, 'shop', false)
     const result = await strut(folder, ['services:rename'], objects)
     expect(result.code).toBe(1)
     expect(result.output).toContain('node strut services:rename --yes')
@@ -917,5 +939,88 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
     expect(result.calls.some((call) => call.includes('create') || call.includes('down'))).toBe(
       false,
     )
+  })
+})
+
+describe('a copied project folder never uses the original’s data', () => {
+  const objects = {
+    FAKE_CONTAINERS: '',
+    FAKE_VOLUMES: 'shop-1a2b3c_db-data\n',
+    FAKE_VOLUME_LABELS: JSON.stringify({ 'shop-1a2b3c_db-data': 'shop-1a2b3c' }),
+  }
+
+  it('the original folder still exists: services:up and dev refuse, pointing at services:rename', async () => {
+    const original = project(ENV)
+    const copy = project(ENV, 'shop-v2', false)
+    record(copy, 'shop-1a2b3c', original) // `cp -r shop shop-v2` copies the record too
+    for (const command of [['services:up'], ['dev'], ['services:up', '--adopt-moved']]) {
+      const result = await strut(copy, command, objects)
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('this folder is a copy of it')
+      expect(result.output).toContain('node strut services:rename')
+      expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toEqual([])
+    }
+  })
+
+  it('the original folder is gone: asks moved or copied; without a terminal refuses until --adopt-moved', async () => {
+    const copy = project(ENV, 'shop-v2', false)
+    const gone = join(root, 'gone-original', 'shop')
+    mkdirSync(gone, { recursive: true })
+    record(copy, 'shop-1a2b3c', gone)
+    rmSync(join(root, 'gone-original'), { recursive: true, force: true })
+    const refused = await strut(copy, ['services:up'], objects)
+    expect(refused.code).toBe(1)
+    expect(refused.output).toContain(
+      'If the project was moved here: node strut services:up --adopt-moved',
+    )
+    expect(composeCalls(refused.calls).filter((call) => call[0] === 'up')).toEqual([])
+    const moved = await strut(copy, ['services:up', '--adopt-moved'], objects)
+    expect(moved.code, moved.output).toBe(0)
+    const saved = JSON.parse(
+      readFileSync(join(copy, '.strutvane', 'local', 'docker-name.json'), 'utf8'),
+    )
+    expect(saved).toEqual({
+      name: 'shop-1a2b3c',
+      folder: realpathSync.native(copy),
+      generated: true,
+    })
+  })
+
+  it('destroy and down --volumes in a copy need the name typed (--yes and --force are not enough)', async () => {
+    const original = project(ENV)
+    const copy = project(ENV, 'shop-v2', false)
+    record(copy, 'shop-1a2b3c', original)
+    for (const command of [
+      ['services:destroy', '--yes'],
+      ['services:down', '--volumes', '--force'],
+    ]) {
+      const result = await strut(copy, command, objects)
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('this may be a copy of that project')
+      expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
+    }
+  })
+
+  it('a project without a record (older installer) is recorded at its first start', async () => {
+    const folder = project(ENV, 'shop', false)
+    const result = await strut(folder, ['services:up'])
+    expect(result.code, result.output).toBe(0)
+    const saved = JSON.parse(
+      readFileSync(join(folder, '.strutvane', 'local', 'docker-name.json'), 'utf8'),
+    )
+    expect(saved).toEqual({
+      name: 'shop-1a2b3c',
+      folder: realpathSync.native(folder),
+      generated: false,
+    })
+  })
+
+  it('a name shaped like a generated one proves nothing: without the record, deletes need the name typed', async () => {
+    const folder = project('COMPOSE_PROJECT_NAME=cafe-facade\nDB_CONNECTION=mysql\n', 'shop', false)
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      FAKE_CONTAINERS: containers([{ service: 'app' }]),
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('--yes and --force are not enough')
   })
 })

@@ -135,14 +135,6 @@ function newProjectName(base) {
 }
 
 /**
- * Does the name carry a code of its own (`shop-3fa91c`)? A plain name (`shop`, from an older
- * installer or typed by hand) may be used by other project folders too.
- */
-function hasOwnCode(project) {
-  return /-[0-9a-f]{6}$/.test(project)
-}
-
-/**
  * The Docker name of this project (`docker compose -p`), from .env. Refused unless it is
  * lowercase letters, digits and "-" (`services:rename` accepts any, to move away from one).
  */
@@ -158,30 +150,115 @@ function projectName() {
 }
 
 /**
- * A plain name (no code of its own) may be another folder's too: say so once, with the fix that
- * keeps the data.
+ * Where this project's Docker name was claimed, on this computer (git-ignored machine state):
+ * `{ name, folder, generated }`. `folder` is the real path of the project folder at that moment;
+ * `generated` is true when create-strutvane or `services:rename` made the name (a random code),
+ * so no other folder can have chosen it. Written by the installer when it claims the name, by
+ * `services:rename`, and at the first start of a project without one.
+ */
+const NAME_RECORD = join(root, '.strutvane', 'local', 'docker-name.json')
+
+/** The record, or undefined when there is none (or it cannot be read). */
+function nameRecord() {
+  const record = readJson('.strutvane/local/docker-name.json')
+  return typeof record?.name === 'string' && typeof record?.folder === 'string' ? record : undefined
+}
+
+/** Record that this folder uses `name` (see NAME_RECORD). */
+function writeNameRecord(name, generated) {
+  let folder = root
+  try {
+    folder = realpathSync.native(root)
+  } catch {}
+  mkdirSync(dirname(NAME_RECORD), { recursive: true })
+  writeFileSync(NAME_RECORD, `${JSON.stringify({ name, folder, generated }, null, 2)}\n`)
+}
+
+/**
+ * Why another project folder may use this Docker name too, or undefined when it cannot: the name
+ * was generated for this very folder. A shape like `shop-3fa91c` proves nothing (`cafe-facade`).
+ */
+function sharedNameReason(project) {
+  const record = nameRecord()
+  if (record === undefined || record.name !== project || record.generated !== true) {
+    return 'was not made for this project by create-strutvane or services:rename (it may be typed by hand, or from an older installer), so another project folder may use it too'
+  }
+  if (!samePath(record.folder, root)) {
+    return `was made for ${record.folder}, not this folder: this may be a copy of that project, which uses the same data`
+  }
+  return undefined
+}
+
+/**
+ * Before a start uses the volumes: when the name was recorded for another folder, this folder
+ * is that project moved, or a copy of it (`cp -r shop shop-v2` copies .env, so the copy would
+ * open, migrate and later delete the original's database). Moved: the record follows (asked in a
+ * terminal, or `--adopt-moved`). Copied, or the original folder still exists: refused, with the
+ * fix (`services:rename` copies the data to a name of its own). Without a record (a project from
+ * an older installer), this folder is recorded now, so later copies are noticed.
+ */
+function checkCopied(project) {
+  const record = nameRecord()
+  if (record === undefined || record.name !== project) {
+    writeNameRecord(project, false)
+    return
+  }
+  if (samePath(record.folder, root)) return
+  const copyFix = [
+    `If this is a copy, give it its own name first: node strut services:rename   (copies the data to a name of its own; the original keeps its own)`,
+    'or set a new COMPOSE_PROJECT_NAME in .env and run: npm run setup   (an empty database)',
+  ]
+  if (pathState(record.folder) !== 'gone') {
+    stop(
+      [
+        `The Docker name "${project}" belongs to the project in ${record.folder}, which still exists: this folder is a copy of it. Nothing was started, so its data is untouched.`,
+        ...copyFix,
+      ].join('\n'),
+    )
+  }
+  let moved = adoptMoved
+  if (!moved && interactive) {
+    process.stdout.write(
+      `This project was set up in ${record.folder}, which no longer exists. Was it moved here (m), or is this a copy (c)? `,
+    )
+    moved = typedLine().toLowerCase().startsWith('m')
+  }
+  if (!moved) {
+    stop(
+      [
+        `The Docker name "${project}" was set up for ${record.folder}, which no longer exists. Nothing was started.`,
+        'If the project was moved here: node strut services:up --adopt-moved',
+        ...copyFix,
+      ].join('\n'),
+    )
+  }
+  writeNameRecord(project, record.generated === true)
+}
+
+/**
+ * A name another folder may use: say so once, with the fix that keeps the data.
  */
 function warnSharedName(project) {
-  if (hasOwnCode(project)) return
+  const reason = sharedNameReason(project)
+  if (reason === undefined) return
   process.stderr.write(
-    `Note: the Docker name "${project}" (COMPOSE_PROJECT_NAME in .env) has no code of its own, so another project folder may use it too. Give this project its own name, keeping its data: node strut services:rename\n`,
+    `Note: the Docker name "${project}" (COMPOSE_PROJECT_NAME in .env) ${reason}. Give this project its own name, keeping its data: node strut services:rename\n`,
   )
 }
 
 /**
- * Deleting under a plain name asks for the name to be typed, always: `--yes` / `--force` are not
- * enough, because another folder may use the same name.
+ * Deleting under a name another folder may use asks for the name to be typed, always: `--yes`
+ * and `--force` are not enough.
  */
 function confirmSharedName(project, what) {
-  if (hasOwnCode(project)) return false
+  const reason = sharedNameReason(project)
+  if (reason === undefined) return false
   if (!interactive) {
     stop(
-      `Nothing was deleted. The Docker name "${project}" has no code of its own, so another project folder may use it too: ${what} needs the name typed in a terminal (--yes and --force are not enough). Or first give this project its own name, keeping its data: node strut services:rename`,
+      `Nothing was deleted. The Docker name "${project}" ${reason}: ${what} needs the name typed in a terminal (--yes and --force are not enough). Or first give this project its own name, keeping its data: node strut services:rename`,
     )
   }
-  process.stdout.write(
-    `The Docker name "${project}" has no code of its own: another project folder may use it too. Type ${project} to confirm: `,
-  )
+  process.stdout.write(`The Docker name "${project}" ${reason}. Type ${project} to confirm: `)
   if (typedLine() !== project) stop('Not confirmed: nothing was deleted.')
   return true
 }
@@ -725,6 +802,7 @@ async function ensureServices() {
   const project = projectName()
   const containers = projectContainers(project)
   ownProject(containers, 'start')
+  checkCopied(project)
   warnSharedName(project)
   const { services, ports } = publishedPorts()
   const runningService = (service) =>
@@ -1385,12 +1463,14 @@ function renameProject() {
       undo(`Copying ${volume.from} failed (${String(copied.stderr).trim()}).`)
   }
   setEnvValues({ COMPOSE_PROJECT_NAME: fresh })
+  writeNameRecord(fresh, true)
   process.stdout.write(
     [
       `Done: this project's Docker name is ${fresh}. Start it: node strut services:up`,
+      // Never a removal command here: other folders named the old way may still use these.
       ...(volumes.length > 0
         ? [
-            `When everything works, remove the old volumes: docker volume rm ${volumes.map((volume) => volume.from).join(' ')}`,
+            `The volumes under the old name are kept: ${volumes.map((volume) => volume.from).join(', ')}. Another project folder with COMPOSE_PROJECT_NAME=${project} may still use them; remove them only from such a folder, with node strut services:destroy (it asks you to type the name).`,
           ]
         : []),
       '',

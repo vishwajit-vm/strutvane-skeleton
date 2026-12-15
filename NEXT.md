@@ -3,7 +3,13 @@
 ## Second review (2026-12-15, session 4; order N2, N1, N3, N4, N5, N6, N7, N8, N9)
 - [x] N2: `services:down --volumes` runs `compose down` (no -v), then removes only projectObjects'
   volumes and prints the kept ones.
-- [ ] N1 copied folder (docker-name.json with the real path; ask moved/copied), rename's printed rm.
+- [x] N1 + N5: `.strutvane/local/docker-name.json` `{ name, folder (real path), generated }`
+  (installer writes it when it claims the name; `services:rename` writes generated: true; the
+  first start of a project without one writes generated: false). Start in another folder than the
+  record: original folder still there → copy → refused (services:rename / new name); gone → asks
+  moved/copied in a terminal, else refused until `--adopt-moved` (then the record follows).
+  `sharedNameReason` replaces the shape test: deletes need the typed name unless the name was
+  generated for this very folder. Rename no longer prints `docker volume rm` for the old volumes.
 - [ ] N3 never adopt "gone" without --adopt-moved / a yes; real mount check; /.dockerenv etc.
 - [ ] N4 destroy when composeVolumes() is undefined; N5 generated-name marker; N6 lock nonce;
   N7 exact realpath compare; N8 (installer) rename hint; N9 rename hardening.
