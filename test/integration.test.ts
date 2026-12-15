@@ -349,6 +349,92 @@ describe.skipIf(!('path' in source))(title, { timeout: 300_000 }, () => {
     )
   }, 560_000)
 
+  // S-01 (acceptance 2026-12-14): a run cut off while migrating the MySQL test database left it
+  // half-applied, and every later npm test failed with "Duplicate column name". SQLite never ends
+  // up that way on its own (transactional DDL), so the two states MySQL leaves are written by hand
+  // into the test database the previous step migrated: a migration recorded part-way (`progress`),
+  // and a migration that committed but was never recorded. Before the fix both failed npm test.
+  describe('S-01: an interrupted run never leaves the test database unusable', () => {
+    const testDb = (): string => join(APP, 'database', 'testing.sqlite')
+    const vitest = (): SpawnSyncReturns<string> =>
+      run([join('node_modules', 'vitest', 'vitest.mjs'), 'run'], 540_000)
+    /** Rows of the test database's migrations table, and whether a marker table still exists. */
+    function state(): { rows: { migration: string; progress: unknown }[]; marker: boolean } {
+      const db = new DatabaseSync(testDb())
+      try {
+        const rows = db.prepare('SELECT migration, progress FROM migrations ORDER BY id').all() as {
+          migration: string
+          progress: unknown
+        }[]
+        const marker =
+          db.prepare("SELECT name FROM sqlite_master WHERE name = 's01_left_over'").get() !==
+          undefined
+        return { rows, marker }
+      } finally {
+        db.close()
+      }
+    }
+    function tamper(statements: string): void {
+      const db = new DatabaseSync(testDb())
+      try {
+        db.exec(`CREATE TABLE s01_left_over (id INTEGER);\n${statements}`)
+      } finally {
+        db.close()
+      }
+    }
+
+    it('a migration recorded part-way (progress set) is rebuilt from scratch, and npm test passes', () => {
+      const before = state().rows
+      expect(before.length).toBeGreaterThan(0)
+      tamper('UPDATE migrations SET progress = 0 WHERE id = (SELECT MAX(id) FROM migrations);')
+      const output = expectOk(vitest(), 'vitest in the app (half-applied test database)')
+      expect(output).toContain('stopped half-way')
+      expect(output).toContain('rebuilding it from scratch')
+      const after = state()
+      expect(after.marker).toBe(false) // every table was dropped first
+      expect(after.rows.map((row) => row.migration)).toEqual(before.map((row) => row.migration))
+      expect(after.rows.every((row) => row.progress === null)).toBe(true)
+    }, 560_000)
+
+    it('a migration that ran but was never recorded ("already exists") is rebuilt, and npm test passes', () => {
+      const before = state().rows
+      tamper('DELETE FROM migrations WHERE id = (SELECT MAX(id) FROM migrations);')
+      const output = expectOk(vitest(), 'vitest in the app (unrecorded migration)')
+      expect(output).toMatch(/migrating the test database \S+ failed \(migration_failed\)/)
+      expect(output).toContain('rebuilding it from scratch')
+      const after = state()
+      expect(after.marker).toBe(false)
+      expect(after.rows.map((row) => row.migration)).toEqual(before.map((row) => row.migration))
+    }, 560_000)
+
+    it('a clean test database is only migrated, never rebuilt', () => {
+      tamper('')
+      const output = expectOk(vitest(), 'vitest in the app (clean test database)')
+      expect(output).not.toContain('rebuilding it from scratch')
+      expect(state().marker).toBe(true) // nothing was dropped
+    }, 560_000)
+
+    it('refuses a DB_TEST_DATABASE not named as a test database, and touches nothing', () => {
+      const env = join(APP, '.env')
+      const original = readFileSync(env, 'utf8')
+      const other = join(APP, 'database', 'app-copy.sqlite')
+      try {
+        writeFileSync(
+          env,
+          original.replace(/^DB_TEST_DATABASE=.*$/m, 'DB_TEST_DATABASE=database/app-copy.sqlite'),
+        )
+        const result = vitest()
+        const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
+        expect(result.status, output).not.toBe(0)
+        expect(output).toContain('does not look like a test database')
+        expect(existsSync(other)).toBe(false) // never opened, so never created
+      } finally {
+        writeFileSync(env, original)
+        rmSync(other, { force: true })
+      }
+    }, 560_000)
+  })
+
   it('boots and answers /up, /api/health and /', async () => {
     // The framework's own `start` (what `node strut start` hands over to), as one process, so
     // stopping it never leaves an orphaned server behind on Windows.
