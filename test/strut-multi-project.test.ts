@@ -459,6 +459,12 @@ describe('services:destroy removes this project’s Docker data only', () => {
     FAKE_MOUNTS: `shop-1a2b3c_node-modules\nshop-1a2b3c_db-data\n${ANONYMOUS}\n`,
     FAKE_VOLUMES: 'shop-1a2b3c_db-data\nshop-1a2b3c_meilisearch-data\n',
     FAKE_NETWORKS: 'shop-1a2b3c_default\n',
+    FAKE_VOLUME_LABELS: JSON.stringify({
+      'shop-1a2b3c_node-modules': 'shop-1a2b3c',
+      'shop-1a2b3c_db-data': 'shop-1a2b3c',
+      'shop-1a2b3c_meilisearch-data': 'shop-1a2b3c',
+    }),
+    FAKE_VOLUMES_ALL: `${'ab'.repeat(32)}\n`,
   }
 
   it('without --yes and without a terminal: lists everything, removes nothing', async () => {
@@ -504,24 +510,56 @@ describe('services:destroy removes this project’s Docker data only', () => {
     writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
     const result = await strut(folder, ['services:destroy', '--yes'], {
       ...objects,
-      FAKE_MOUNTS: `${ANONYMOUS}\nother-9f8e7d_db-data\nshared-cache\n`,
+      FAKE_MOUNTS: `${ANONYMOUS}\nother-9f8e7d_db-data\nshop-1a2b3c_loose\n`,
       FAKE_VOLUMES: '',
       FAKE_CONFIG: JSON.stringify({
         services: { app: {}, db: {} },
         volumes: {
           'db-data': { name: 'shop-1a2b3c_db-data' },
           'node-modules': { name: 'shop-1a2b3c_node-modules' },
-          shared: { name: 'shared-cache', external: true },
         },
       }),
-      // node-modules was never created; db-data lost its labels; shared-cache is external.
-      FAKE_VOLUMES_ALL: 'shop-1a2b3c_db-data\nshared-cache\nother-9f8e7d_db-data\n',
+      // node-modules was never created; db-data lost its labels; the other project's volume is
+      // labelled with its own name; a mounted unlabelled volume the compose file does not
+      // declare is nobody's for sure: kept.
+      FAKE_VOLUMES_ALL: `${ANONYMOUS}\nshop-1a2b3c_db-data\nshop-1a2b3c_loose\n`,
+      FAKE_VOLUME_LABELS: JSON.stringify({ 'other-9f8e7d_db-data': 'other-9f8e7d' }),
     })
     expect(result.code, result.output).toBe(0)
     const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
     expect(removed).toEqual(['volume', 'rm', ANONYMOUS, 'shop-1a2b3c_db-data'])
-    expect(result.output).not.toContain('other-9f8e7d_db-data')
-    expect(result.output).not.toContain('shared-cache')
+    expect(result.output).toContain('other-9f8e7d_db-data (belongs to other-9f8e7d)')
+    expect(result.output).toContain("shop-1a2b3c_loose (not this project's)")
+  })
+
+  it('a volume the compose file marks external or names itself is kept, even when labelled with this project', async () => {
+    const folder = project(ENV)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      ...objects,
+      FAKE_MOUNTS: 'shared-pg\nshop-1a2b3c_cache\n',
+      // Compose labels a `name:` override with the project that created it: still shared.
+      FAKE_VOLUMES: 'shared-pg\nshop-1a2b3c_db-data\n',
+      FAKE_CONFIG: JSON.stringify({
+        services: { app: {}, db: {} },
+        volumes: {
+          'db-data': { name: 'shop-1a2b3c_db-data' },
+          pg: { name: 'shared-pg' },
+          cache: { name: 'shop-1a2b3c_cache', external: true },
+        },
+      }),
+      FAKE_VOLUME_LABELS: JSON.stringify({
+        'shared-pg': 'shop-1a2b3c',
+        'shop-1a2b3c_db-data': 'shop-1a2b3c',
+        'shop-1a2b3c_cache': '',
+      }),
+      FAKE_VOLUMES_ALL: 'shop-1a2b3c_cache\n',
+    })
+    expect(result.code, result.output).toBe(0)
+    const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
+    expect(removed).toEqual(['volume', 'rm', 'shop-1a2b3c_db-data'])
+    expect(result.output).toContain('shared-pg (external or shared in docker/compose.yaml)')
+    expect(result.output).toContain('shop-1a2b3c_cache (external or shared in docker/compose.yaml)')
   })
 
   it('nothing there: says so and removes nothing', async () => {

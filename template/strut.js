@@ -818,43 +818,67 @@ function listed(dockerArgs) {
 const ANONYMOUS_VOLUME = /^[0-9a-f]{64}$/
 
 /**
- * The named volumes docker/compose.yaml declares (`<project>_db-data`, ...) that exist, even
- * without Compose's labels (made by an older Compose, or by hand). Exact names only. Empty when
- * the compose file cannot be read: the labelled ones are still found.
+ * The volumes docker/compose.yaml declares, as Compose reads them with this .env: `own` are the
+ * names Compose gives this project's volumes (`<project>_<key>`); `foreign` are the names it
+ * points at that are not this project's to remove: `external: true`, or a `name:` override
+ * (`name: shared-pg`), which other projects may share. Undefined when there is no compose file
+ * or Compose cannot read it.
  */
-function declaredVolumes() {
-  if (!existsSync(join(COMPOSE_FOLDER, 'compose.yaml'))) return []
+function composeVolumes(project) {
+  if (!existsSync(join(COMPOSE_FOLDER, 'compose.yaml'))) return undefined
   const result = compose(['config', '--format', 'json'], { capture: true })
-  let names = []
+  let config
   try {
-    const config = JSON.parse(String(result.stdout))
-    // An external volume is not the project's own: it is never removed.
-    names = Object.values(config.volumes ?? {})
-      .filter((volume) => volume?.external !== true)
-      .map((volume) => volume?.name)
-      .filter((name) => typeof name === 'string' && name !== '')
-  } catch {
-    return []
+    config = result.status === 0 ? JSON.parse(String(result.stdout)) : undefined
+  } catch {}
+  if (config === undefined) return undefined
+  const own = new Set()
+  const foreign = new Set()
+  for (const [key, volume] of Object.entries(config.volumes ?? {})) {
+    const expected = `${project}_${key}`
+    const name = typeof volume?.name === 'string' && volume.name !== '' ? volume.name : expected
+    if (volume?.external === true || volume?.external?.name !== undefined || name !== expected) {
+      foreign.add(name)
+    } else own.add(name)
   }
-  if (names.length === 0) return []
-  // `volume inspect` prints the ones that exist (and fails for the rest, which is fine here).
-  const found = new Set(
-    lines(docker(['volume', 'inspect', '--format', goTemplate('[[.Name]]'), ...names]).stdout),
-  )
-  return names.filter((name) => found.has(name))
+  return { own, foreign }
 }
 
 /**
- * Everything Docker holds for this project: its containers, every volume they mount (named and
- * anonymous), every volume and network labelled with its Docker name. Exact matches only: the
- * label filter compares the whole name, so "shop" never matches "shop-2".
+ * The Compose project label of each named volume that exists (`docker volume inspect`, JSON):
+ * a Map of name → label ('' for none). Names that do not exist are left out.
+ */
+function volumeOwners(names) {
+  if (names.length === 0) return new Map()
+  // Prints a JSON array of the volumes that exist (and fails for the rest, which is fine here).
+  const result = docker(['volume', 'inspect', ...names])
+  let found = []
+  try {
+    found = JSON.parse(String(result.stdout) || '[]')
+  } catch {
+    stop(
+      `Docker did not answer docker volume inspect (${String(result.stderr).trim()}). Start Docker Desktop, then run the command again. Nothing was deleted.`,
+    )
+  }
+  return new Map(
+    (Array.isArray(found) ? found : [])
+      .filter((volume) => typeof volume?.Name === 'string')
+      .map((volume) => [volume.Name, String(volume.Labels?.[PROJECT_LABEL] ?? '')]),
+  )
+}
+
+/**
+ * Everything Docker holds for this project, and nothing of anyone else's. Exact matches only (the
+ * label filter compares the whole name, so "shop" never matches "shop-2"):
+ * - its containers and the networks labelled with its Docker name;
+ * - a volume only when it is this project's: labelled with this Docker name, or named
+ *   `<project>_<key>` for a volume the compose file declares, or anonymous (64 hex) and mounted
+ *   by one of its containers. Never a volume labelled with another project, never one the compose
+ *   file marks external or gives its own `name:` (it may be shared): those are listed as kept.
  */
 function projectObjects(project, containers) {
   const label = `label=${PROJECT_LABEL}=${project}`
   const names = containers.map((container) => container.name)
-  // A mounted volume is this project's when it is anonymous (Docker's 64-hex name: it belongs to
-  // the container) or carries this project's prefix. Never another project's named volume, even
-  // if someone mounted one by hand.
   const mounted =
     names.length === 0
       ? []
@@ -863,17 +887,31 @@ function projectObjects(project, containers) {
           '--format',
           goTemplate('[[range .Mounts]][[if eq .Type "volume"]][[.Name]][["\\n"]][[end]][[end]]'),
           ...names,
-        ]).filter((volume) => ANONYMOUS_VOLUME.test(volume) || volume.startsWith(`${project}_`))
+        ])
+  const labelled = listed(['volume', 'ls', '--filter', label, '--format', goTemplate('[[.Name]]')])
+  const declared = composeVolumes(project) ?? { own: new Set(), foreign: new Set() }
+  const candidates = [...new Set([...labelled, ...mounted, ...declared.own])]
+  const owners = volumeOwners(candidates)
+  const volumes = []
+  const kept = []
+  for (const name of candidates) {
+    const owner = owners.get(name)
+    if (owner === undefined) continue // does not exist
+    if (declared.foreign.has(name)) kept.push(`${name} (external or shared in docker/compose.yaml)`)
+    else if (owner !== '' && owner !== project) kept.push(`${name} (belongs to ${owner})`)
+    else if (
+      owner === project ||
+      declared.own.has(name) ||
+      (ANONYMOUS_VOLUME.test(name) && mounted.includes(name))
+    )
+      volumes.push(name)
+    else kept.push(`${name} (not this project's)`)
+  }
   return {
     containers: [...names].sort(),
-    volumes: [
-      ...new Set([
-        ...listed(['volume', 'ls', '--filter', label, '--format', goTemplate('[[.Name]]')]),
-        ...mounted,
-        ...declaredVolumes(),
-      ]),
-    ].sort(),
+    volumes: volumes.sort(),
     networks: listed(['network', 'ls', '--filter', label, '--format', goTemplate('[[.Name]]')]),
+    kept: kept.sort(),
   }
 }
 
@@ -884,6 +922,13 @@ function describeObjects(objects) {
     ...(objects.volumes.length > 0 ? [`  volumes:    ${objects.volumes.join(', ')}`] : []),
     ...(objects.networks.length > 0 ? [`  networks:   ${objects.networks.join(', ')}`] : []),
   ]
+}
+
+/** What a removal leaves alone on purpose, in words. */
+function describeKept(objects) {
+  return objects.kept.length > 0
+    ? [`Kept (not this project's to remove): ${objects.kept.join(', ')}`]
+    : []
 }
 
 /**
@@ -907,6 +952,7 @@ function destroyServices() {
     [
       `This removes everything Docker holds for ${project} (this project, ${root}):`,
       ...found,
+      ...describeKept(objects),
       'The volumes hold your local database and installed packages: their data cannot be recovered.',
       'Your project files, .env and docker/compose.yaml are not touched. Other projects are not touched.',
       '',

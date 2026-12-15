@@ -17,8 +17,9 @@
  * - `docker inspect`, `volume ls`, `network ls`: FAKE_MOUNTS, FAKE_VOLUMES, FAKE_NETWORKS (one
  *   name per line). After any `rm` / `volume rm` / `network rm` they answer empty, unless
  *   FAKE_STICKY=1 (Docker refused to remove them).
- * - `docker volume inspect <names>`: prints the given names found in FAKE_VOLUMES_ALL (every
- *   volume on the engine, one per line), like Docker prints the ones that exist.
+ * - `docker volume inspect <names>`: a JSON array of the given volumes that exist: the names in
+ *   FAKE_VOLUMES_ALL (unlabelled, one per line) and the keys of FAKE_VOLUME_LABELS (a JSON object
+ *   name → Compose project label).
  * - FAKE_HINTS_LOG: each call appends the DOCKER_CLI_HINTS it was given.
  * - FAKE_FAIL_PS=1: `docker ps` fails like a stopped Docker Desktop.
  *
@@ -89,10 +90,12 @@ if (args[0] === 'ps') {
 } else if (args[0] === 'volume' && args[1] === 'ls') {
   out(state.removed && process.env.FAKE_STICKY !== '1' ? '' : (process.env.FAKE_VOLUMES ?? ''))
 } else if (args[0] === 'volume' && args[1] === 'inspect') {
-  const all = (process.env.FAKE_VOLUMES_ALL ?? '').split('\\n').filter(Boolean)
-  const found = args.slice(4).filter((name) => all.includes(name))
-  out(state.removed && process.env.FAKE_STICKY !== '1' ? '' : found.map((name) => name + '\\n').join(''))
-  if (found.length < args.length - 4) process.exitCode = 1
+  // JSON like Docker: the given volumes that exist, with their Compose project label.
+  const labels = JSON.parse(process.env.FAKE_VOLUME_LABELS ?? '{}')
+  const all = new Set([...(process.env.FAKE_VOLUMES_ALL ?? '').split('\\n').filter(Boolean), ...Object.keys(labels)])
+  const found = state.removed && process.env.FAKE_STICKY !== '1' ? [] : args.slice(2).filter((name) => all.has(name))
+  out(JSON.stringify(found.map((name) => ({ Name: name, Labels: labels[name] ? { 'com.docker.compose.project': labels[name] } : null }))))
+  if (found.length < args.length - 2) process.exitCode = 1
 } else if (args[0] === 'network' && args[1] === 'ls') {
   out(state.removed && process.env.FAKE_STICKY !== '1' ? '' : (process.env.FAKE_NETWORKS ?? ''))
 } else if (args[0] === 'rm' || args[1] === 'rm') {

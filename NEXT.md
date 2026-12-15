@@ -1,5 +1,14 @@
 # fix/multi-project-docker: several projects on one computer, Docker mode (2026-12-14)
 
+## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)
+- [x] 2: `services:destroy` removes a volume only when it is this project's: labelled with this
+  Docker name, or `<project>_<key>` for a declared key, or anonymous and mounted by its containers.
+  Volumes the compose file marks external or names itself (`name:`), and volumes labelled with
+  another project, are listed as kept. Labels come from `docker volume inspect` (JSON).
+- [ ] 3: unknown container folders (other path forms, missing drive/share) refused; no adoption in
+  destroy/down; adoption only at `services:up`/`dev` or with `--adopt-moved`.
+- [ ] 4 (legacy plain names), 6 (setEnvValues), 5 (name check), 7 (realpath), exit-137 line.
+
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).
 
