@@ -5,8 +5,11 @@
   Docker name, or `<project>_<key>` for a declared key, or anonymous and mounted by its containers.
   Volumes the compose file marks external or names itself (`name:`), and volumes labelled with
   another project, are listed as kept. Labels come from `docker volume inspect` (JSON).
-- [ ] 3: unknown container folders (other path forms, missing drive/share) refused; no adoption in
-  destroy/down; adoption only at `services:up`/`dev` or with `--adopt-moved`.
+- [x] 3: a container folder is 'present' (the project folder or its docker folder exists: refused),
+  'gone' (native path, drive/mount there, folder missing: a moved project) or 'unknown' (another
+  OS's path form, drive/share/mount not connected, remote DOCKER_HOST or context: refused unless
+  `--adopt-moved`). Only `services:up`/`dev`/`start` take back 'gone' containers; down, destroy and
+  container commands refuse and point at `services:up`. Each old folder is listed.
 - [ ] 4 (legacy plain names), 6 (setEnvValues), 5 (name check), 7 (realpath), exit-137 line.
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not

@@ -160,9 +160,13 @@ function composeArgs(project, rest) {
   ]
 }
 
-/** Run docker compose for this project, after checking the name is this folder's own. */
+/**
+ * Run docker compose for this project, after checking the name is this folder's own (`use` as in
+ * ownProject: 'read' unless the command starts or removes containers).
+ */
 function compose(rest, options = {}) {
-  const project = ownProject()
+  // `config` only reads the compose file: no container is involved.
+  const project = options.use === 'config' ? projectName() : ownProject(undefined, options.use)
   const [program, ...prefix] = dockerCommand()
   const result = spawnSync(program, [...prefix, ...composeArgs(project, rest)], {
     stdio: options.capture ? 'pipe' : 'inherit',
@@ -242,28 +246,105 @@ function foreignContainers(containers) {
   )
 }
 
+/** `--adopt-moved`: the developer says containers of an old or unreadable folder are this project's. */
+const adoptMoved = argv.includes('--adopt-moved')
+
+let dockerLocal
+
 /**
- * Is that folder still a Docker-mode project (its compose file is there)? When it is gone, the
- * containers can only be this project's from before it was moved or renamed: nobody else can lose
- * anything when this project takes them back (they are recreated for this folder).
+ * Does Docker run on this computer? Its folder labels are only paths here when it does: a remote
+ * engine (DOCKER_HOST or a context over tcp:// or ssh://) records folders of another machine.
  */
-function folderStillThere(folder) {
-  return existsSync(join(folder, 'compose.yaml'))
+function dockerIsLocal() {
+  if (dockerLocal !== undefined) return dockerLocal
+  let host = process.env.DOCKER_HOST ?? ''
+  if (host === '') {
+    const result = docker([
+      'context',
+      'inspect',
+      '--format',
+      goTemplate('[[.Endpoints.docker.Host]]'),
+    ])
+    host = result.status === 0 ? String(result.stdout).trim() : ''
+  }
+  dockerLocal = /^(unix|npipe):\/\//.test(host)
+  return dockerLocal
 }
 
 /**
- * The project's Docker name, refusing one that another project folder's containers already use
- * (issue #20). Two folders with the same Docker name (two copies named "shop", or a project made
- * before names were unique) would share containers: `node strut migrate` here would run in the
- * other project's container, and `services:up` would recreate it with this folder's files.
- * Containers of a folder that no longer exists (this project, moved) are taken back instead.
+ * The root a path hangs from and must exist for the path to be judged: a drive (`D:\`), a share
+ * (`\\server\share\`), or a mount point (`/Volumes/USB`, `/media/me/USB`, `/mnt/data`, ...).
  */
-function ownProject(containers) {
+function mountRoot(path) {
+  if (process.platform === 'win32') {
+    const share = /^[\\/]{2}([^\\/]+)[\\/]([^\\/]+)/.exec(path)
+    if (share !== null) return `\\\\${share[1]}\\${share[2]}\\`
+    return `${path.slice(0, 2)}\\`
+  }
+  const mount =
+    /^\/(Volumes\/[^/]+|media\/[^/]+(\/[^/]+)?|run\/media\/[^/]+\/[^/]+|mnt\/[^/]+)/.exec(path)
+  return mount === null ? '/' : mount[0]
+}
+
+/** Exists, missing, or cannot tell (no permission, the drive answers with an error). */
+function pathState(path) {
+  try {
+    return statSync(path, { throwIfNoEntry: false }) === undefined ? 'gone' : 'present'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
+ * Where another folder's containers came from, as far as this computer can tell:
+ * - 'present': that project folder exists (another project, or this one copied): never touched;
+ * - 'gone': a path of this computer whose drive is there but whose folder is not (this project,
+ *   moved or renamed);
+ * - 'unknown': a path this computer cannot judge (another OS's form, like /mnt/c/... from WSL on
+ *   Windows; a drive, share or mount that is not connected; Docker on another machine). Treated as
+ *   someone else's until the developer says otherwise (`--adopt-moved`).
+ * It checks the project folder itself, not docker/compose.yaml (`git clean -fdX` deletes that).
+ */
+function folderState(folder) {
+  const native =
+    process.platform === 'win32'
+      ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(folder)
+      : folder.startsWith('/') && !folder.includes('\\')
+  if (!native || !dockerIsLocal()) return 'unknown'
+  if (pathState(mountRoot(folder)) !== 'present') return 'unknown'
+  const states = [pathState(folder), pathState(dirname(folder))]
+  if (states.includes('present')) return 'present'
+  return states.includes('unknown') ? 'unknown' : 'gone'
+}
+
+/** Each container with the folder it was made in, one per line. */
+function containerFolders(containers) {
+  return containers.map((container) => `  ${container.name}: made in ${dirname(container.folder)}`)
+}
+
+/**
+ * The project's Docker name, refusing one that another project folder's containers use (issue
+ * #20). Two folders with the same Docker name (two copies named "shop", or a project made before
+ * names were unique) would share containers: `node strut migrate` here would run in the other
+ * project's container, and `services:up` would recreate it with this folder's files.
+ *
+ * `use` says what the command does with the containers:
+ * - 'read' (status, logs, commands in the app container) and 'remove' (down, destroy) never take
+ *   over containers of another folder: when this project was moved, `node strut services:up`
+ *   recreates them here first (or `--adopt-moved` says they are this project's);
+ * - 'start' (services:up, dev, start) takes back containers whose folder is gone: they are this
+ *   project's from before a move, and are recreated for this folder.
+ * Containers whose folder still exists are always refused, and so are those whose folder this
+ * computer cannot judge, unless `--adopt-moved` is given.
+ */
+function ownProject(containers, use = 'read') {
   const project = projectName()
-  if (ownProjectChecked === project && containers === undefined) return project
-  const others = foreignContainers(containers ?? projectContainers(project)).filter((container) =>
-    folderStillThere(container.folder),
-  )
+  if (ownProjectChecked === `${use}:${project}` && containers === undefined) return project
+  const foreign = foreignContainers(containers ?? projectContainers(project)).map((container) => ({
+    ...container,
+    where: folderState(container.folder),
+  }))
+  const others = foreign.filter((container) => container.where === 'present')
   if (others.length > 0) {
     const folder = dirname(others[0].folder)
     const suggestion = `${project.replace(/-[0-9a-f]{6}$/, '')}-${folderHash(root)}`
@@ -277,7 +358,28 @@ function ownProject(containers) {
       ].join('\n'),
     )
   }
-  ownProjectChecked = project
+  const unknown = foreign.filter((container) => container.where === 'unknown')
+  if (unknown.length > 0 && !adoptMoved) {
+    stop(
+      [
+        `Containers named "${project}" (COMPOSE_PROJECT_NAME in .env) were made in a folder this computer cannot check (a path of another system, a drive or share that is not connected, or Docker on another machine):`,
+        ...containerFolders(unknown),
+        'Nothing was run. If that folder is connected again, it is another project: give this one its own name in .env.',
+        'If they are this project’s from before it was moved, say so once: node strut services:up --adopt-moved',
+      ].join('\n'),
+    )
+  }
+  const moved = foreign.filter((container) => container.where === 'gone')
+  if (moved.length > 0 && use !== 'start' && !adoptMoved) {
+    stop(
+      [
+        `This project's containers were made in another folder, which no longer exists (the project was moved or renamed):`,
+        ...containerFolders(moved),
+        'Nothing was run. Recreate them for this folder first (your database is kept): node strut services:up',
+      ].join('\n'),
+    )
+  }
+  ownProjectChecked = `${use}:${project}`
   return project
 }
 
@@ -290,7 +392,7 @@ function requireRunning(service) {
   if (moved.length > 0) {
     // They still mount the old folder: a command run there would not see this folder's files.
     stop(
-      `This project's containers were made in ${dirname(moved[0].folder)}, which no longer exists (the project was moved or renamed). Recreate them for this folder (your database is kept): node strut services:up`,
+      `This project's containers were made in ${dirname(moved[0].folder)}, not this folder. Recreate them for this folder (your database is kept): node strut services:up`,
     )
   }
   const running = containers.some(
@@ -398,7 +500,7 @@ function portKey(service) {
  * own message (it names the missing .env key).
  */
 function publishedPorts() {
-  const result = compose(['config', '--format', 'json'], { capture: true })
+  const result = compose(['config', '--format', 'json'], { capture: true, use: 'config' })
   let config
   try {
     config = result.status === 0 ? JSON.parse(String(result.stdout)) : undefined
@@ -449,7 +551,7 @@ async function movePort(entry, avoid, env) {
 
 /** Run `docker compose <args>` with its output shown, except Docker's raw "port taken" lines. */
 function composeShown(rest) {
-  const project = ownProject()
+  const project = ownProject(undefined, 'start')
   const [program, ...prefix] = dockerCommand()
   return new Promise((done) => {
     const child = spawn(program, [...prefix, ...composeArgs(project, rest)], {
@@ -496,7 +598,7 @@ const UP_ATTEMPTS = 4
 async function ensureServices() {
   const project = projectName()
   const containers = projectContainers(project)
-  ownProject(containers)
+  ownProject(containers, 'start')
   const { services, ports } = publishedPorts()
   const runningService = (service) =>
     containers.some((container) => container.service === service && container.state === 'running')
@@ -526,7 +628,11 @@ async function ensureServices() {
   const moved = foreignContainers(containers).length > 0
   if (moved) {
     process.stderr.write(
-      `This project's containers were made in ${dirname(foreignContainers(containers)[0].folder)}, which no longer exists: recreating them for this folder (volumes and the database are kept).\n`,
+      [
+        "This project's containers were made in another folder, which no longer exists: recreating them for this folder (volumes and the database are kept).",
+        ...containerFolders(foreignContainers(containers)),
+        '',
+      ].join('\n'),
     )
   }
   if (!changed && !stale && !moved && missing.length === 0) return false
@@ -826,7 +932,7 @@ const ANONYMOUS_VOLUME = /^[0-9a-f]{64}$/
  */
 function composeVolumes(project) {
   if (!existsSync(join(COMPOSE_FOLDER, 'compose.yaml'))) return undefined
-  const result = compose(['config', '--format', 'json'], { capture: true })
+  const result = compose(['config', '--format', 'json'], { capture: true, use: 'config' })
   let config
   try {
     config = result.status === 0 ? JSON.parse(String(result.stdout)) : undefined
@@ -941,7 +1047,7 @@ function describeKept(objects) {
 function destroyServices() {
   const project = projectName()
   const containers = projectContainers(project)
-  ownProject(containers)
+  ownProject(containers, 'remove')
   const objects = projectObjects(project, containers)
   const found = describeObjects(objects)
   if (found.length === 0) {
@@ -952,6 +1058,12 @@ function destroyServices() {
     [
       `This removes everything Docker holds for ${project} (this project, ${root}):`,
       ...found,
+      ...(foreignContainers(containers).length > 0
+        ? [
+            'Containers made in another folder (taken as this project’s, --adopt-moved):',
+            ...containerFolders(foreignContainers(containers)),
+          ]
+        : []),
       ...describeKept(objects),
       'The volumes hold your local database and installed packages: their data cannot be recovered.',
       'Your project files, .env and docker/compose.yaml are not touched. Other projects are not touched.',
@@ -1221,7 +1333,7 @@ if (dockerMode() && !inContainer) {
   if (command === 'services:down') {
     const volumes = argv.includes('--volumes')
     if (volumes) confirmVolumes()
-    process.exit(compose(['down', ...(volumes ? ['-v'] : [])]).status ?? 1)
+    process.exit(compose(['down', ...(volumes ? ['-v'] : [])], { use: 'remove' }).status ?? 1)
   }
   if (command === 'services:status') process.exit(compose(['ps']).status ?? 1)
   if (command === 'services:logs') {
@@ -1238,7 +1350,7 @@ if (dockerMode() && !inContainer) {
   }
   if (command.startsWith('services:')) {
     stop(
-      `Unknown command ${command}. The services commands: services:up, services:down [--volumes], services:status, services:logs [service], services:destroy [--yes]`,
+      `Unknown command ${command}. The services commands: services:up [--adopt-moved], services:down [--volumes], services:status, services:logs [service], services:destroy [--yes]`,
     )
   }
   // A server needs its containers: start what is not running (after the port checks), so a

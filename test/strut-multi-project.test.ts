@@ -15,7 +15,15 @@
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -109,6 +117,8 @@ function strut(folder: string, args: string[], env: Record<string, string> = {})
         FAKE_LOG: log,
         FAKE_HINTS_LOG: hints,
         FAKE_STATE: join(folder, 'fake-state.json'),
+        // Docker on this computer unless a test says otherwise (the fake's context is local).
+        DOCKER_HOST: '',
         ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -193,9 +203,23 @@ describe('the Docker name belongs to this folder', () => {
       expect(result.output).toContain(`COMPOSE_PROJECT_NAME=shop-${hash}`)
       // Only listings ran: no compose call, no exec, no removal.
       expect(
-        result.calls.every((call) => call[0] === 'ps'),
+        result.calls.every((call) => call[0] === 'ps' || call[0] === 'context'),
         command.join(' '),
       ).toBe(true)
+    }
+  })
+
+  it('the other folder counts while it exists, even without its compose file (git clean)', async () => {
+    const folder = project(ENV)
+    const other = resolve(root, 'cleaned', 'shop', 'docker')
+    mkdirSync(resolve(root, 'cleaned', 'shop'), { recursive: true })
+    for (const command of [['services:up'], ['services:destroy', '--yes', '--adopt-moved']]) {
+      const result = await strut(folder, command, {
+        FAKE_CONTAINERS: containers([{ service: 'app', folder: other }]),
+      })
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('is already used by another project folder')
+      expect(result.calls.some((call) => call.includes('rm') || call.includes('up'))).toBe(false)
     }
   })
 
@@ -219,9 +243,8 @@ describe('the Docker name belongs to this folder', () => {
     // A command that runs in the app container would not see this folder's files: say what to do.
     const migrate = await strut(folder, ['migrate'], { FAKE_CONTAINERS: moved })
     expect(migrate.code).toBe(1)
-    expect(migrate.output).toContain(
-      `made in ${resolve(root, 'gone', 'shop')}, which no longer exists`,
-    )
+    expect(migrate.output).toContain('which no longer exists')
+    expect(migrate.output).toContain(`shop-app-1: made in ${resolve(root, 'gone', 'shop')}`)
     expect(migrate.output).toContain('node strut services:up')
     expect(composeCalls(migrate.calls).some((call) => call[0] === 'exec')).toBe(false)
     // services:up takes them back: every container recreated once, for this folder.
@@ -232,6 +255,73 @@ describe('the Docker name belongs to this folder', () => {
     expect(composeCalls(up.calls).filter((call) => call[0] === 'up')).toEqual([
       ['up', '-d', '--wait', '--wait-timeout', '180', '--force-recreate'],
     ])
+  })
+
+  it('down and destroy never take over a moved project’s containers; --adopt-moved lists each old folder', async () => {
+    const folder = project(ENV)
+    const gone = resolve(root, 'gone2', 'shop', 'docker')
+    const moved = containers([
+      { service: 'app', folder: gone },
+      { service: 'db', folder: gone },
+    ])
+    for (const command of [
+      ['services:down'],
+      ['services:down', '--volumes', '--force'],
+      ['services:destroy', '--yes'],
+    ]) {
+      const result = await strut(folder, command, { FAKE_CONTAINERS: moved })
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('which no longer exists')
+      expect(result.output).toContain('node strut services:up')
+      expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
+    }
+    const adopted = await strut(folder, ['services:destroy', '--yes', '--adopt-moved'], {
+      FAKE_CONTAINERS: moved,
+    })
+    expect(adopted.code, adopted.output).toBe(0)
+    expect(adopted.output).toContain(`shop-app-1: made in ${resolve(root, 'gone2', 'shop')}`)
+    expect(adopted.calls).toContainEqual(['rm', '-f', '-v', 'shop-app-1', 'shop-db-1'])
+  })
+
+  it('a folder this computer cannot check is refused everywhere until --adopt-moved', async () => {
+    const folder = project(ENV)
+    // A path of another system (WSL's /mnt/c form on Windows, a Windows path elsewhere), a drive or
+    // mount that is not connected, and a Docker engine on another machine.
+    const missingDrive =
+      process.platform === 'win32'
+        ? `${[...'QRSTUVWXYZ'].find((letter) => !existsSync(`${letter}:\\`)) ?? 'Q'}:\\apps\\shop\\docker`
+        : '/Volumes/mp1215-unplugged/shop/docker'
+    const cases: [string, Record<string, string>][] = [
+      [process.platform === 'win32' ? '/mnt/c/apps/shop/docker' : 'C:\\apps\\shop\\docker', {}],
+      [missingDrive, {}],
+      [resolve(root, 'gone3', 'shop', 'docker'), { FAKE_DOCKER_ENDPOINT: 'ssh://me@build-box' }],
+      [resolve(root, 'gone3', 'shop', 'docker'), { DOCKER_HOST: 'tcp://10.0.0.5:2376' }],
+    ]
+    for (const [old, extra] of cases) {
+      const listing = containers([{ service: 'app', folder: old }])
+      for (const command of [
+        ['services:up'],
+        ['dev'],
+        ['migrate'],
+        ['services:destroy', '--yes'],
+      ]) {
+        const result = await strut(folder, command, { FAKE_CONTAINERS: listing, ...extra })
+        expect(result.code, `${old} ${command.join(' ')}`).toBe(1)
+        expect(result.output).toContain('a folder this computer cannot check')
+        expect(result.output).toContain('shop-app-1: made in')
+        expect(result.output).toContain('node strut services:up --adopt-moved')
+        expect(composeCalls(result.calls)).toEqual([])
+        expect(result.calls.some((call) => call.includes('rm'))).toBe(false)
+      }
+      const up = await strut(folder, ['services:up', '--adopt-moved'], {
+        FAKE_CONTAINERS: listing,
+        ...extra,
+      })
+      expect(up.code, up.output).toBe(0)
+      expect(composeCalls(up.calls).filter((call) => call[0] === 'up')[0]).toContain(
+        '--force-recreate',
+      )
+    }
   })
 
   it.skipIf(process.platform !== 'win32')('compares Windows folders without case', async () => {
