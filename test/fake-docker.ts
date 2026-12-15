@@ -96,6 +96,9 @@ if (args[0] === 'ps') {
   const found = state.removed && process.env.FAKE_STICKY !== '1' ? [] : args.slice(2).filter((name) => all.has(name))
   out(JSON.stringify(found.map((name) => ({ Name: name, Labels: labels[name] ? { 'com.docker.compose.project': labels[name] } : null }))))
   if (found.length < args.length - 2) process.exitCode = 1
+} else if (args[0] === 'run' && process.env.FAKE_FAIL_RUN === '1') {
+  process.stderr.write('no space left on device')
+  process.exit(1)
 } else if (args[0] === 'context' && args[1] === 'inspect') {
   out((process.env.FAKE_DOCKER_ENDPOINT ?? 'unix:///var/run/docker.sock') + '\\n')
 } else if (args[0] === 'network' && args[1] === 'ls') {

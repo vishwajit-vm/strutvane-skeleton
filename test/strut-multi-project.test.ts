@@ -14,7 +14,6 @@
  * - Docker's "What's next" hints are off for every docker call.
  */
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   existsSync,
@@ -197,10 +196,10 @@ describe('the Docker name belongs to this folder', () => {
         'The Docker name "shop-1a2b3c" (COMPOSE_PROJECT_NAME in .env) is already used by another project folder',
       )
       expect(result.output).toContain(resolve(root, 'elsewhere', 'shop'))
-      // The same name a new project in this folder gets from create-strutvane.
-      const path = process.platform === 'win32' ? resolve(folder).toLowerCase() : resolve(folder)
-      const hash = createHash('sha256').update(path).digest('hex').slice(0, 6)
-      expect(result.output).toContain(`COMPOSE_PROJECT_NAME=shop-${hash}`)
+      // A new name with a random code (like create-strutvane's), and what happens to the data.
+      expect(result.output).toMatch(/COMPOSE_PROJECT_NAME=shop-[0-9a-f]{6}\n/)
+      expect(result.output).not.toContain('COMPOSE_PROJECT_NAME=shop-1a2b3c\n')
+      expect(result.output).toContain('The database under this name is the one that folder uses')
       // Only listings ran: no compose call, no exec, no removal.
       expect(
         result.calls.every((call) => call[0] === 'ps' || call[0] === 'context'),
@@ -669,5 +668,124 @@ describe('services:destroy removes this project’s Docker data only', () => {
     expect(result.code).toBe(1)
     expect(result.output).toContain("Some of shop-1a2b3c's Docker data could not be removed")
     expect(result.output).toContain('docker said: volume is in use')
+  })
+})
+
+describe('Docker names: checked, and a plain name is treated as shared', () => {
+  it('a name Docker or strut.js would misread stops every command with the fix', async () => {
+    for (const name of ['My_App', 'shop_1', '-shop', 'Shop']) {
+      const folder = project(`COMPOSE_PROJECT_NAME=${name}\nDB_CONNECTION=mysql\n`)
+      const result = await strut(folder, ['services:up'])
+      expect(result.code, name).toBe(1)
+      expect(result.output).toContain(`COMPOSE_PROJECT_NAME in .env is "${name}"`)
+      expect(result.output).toContain('node strut services:rename')
+      expect(result.calls).toEqual([])
+    }
+  })
+
+  const PLAIN = 'COMPOSE_PROJECT_NAME=shop\nDB_CONNECTION=mysql\n'
+  const objects = {
+    FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db' }]),
+    FAKE_VOLUMES: 'shop_db-data\nshop_node-modules\n',
+    FAKE_VOLUME_LABELS: JSON.stringify({ 'shop_db-data': 'shop', 'shop_node-modules': 'shop' }),
+    FAKE_CONFIG: JSON.stringify({
+      services: { app: { image: 'node:24-alpine' }, db: {} },
+      volumes: { 'db-data': {}, 'node-modules': {} },
+    }),
+  }
+
+  it('services:up says the plain name may be shared, and how to change it keeping the data', async () => {
+    const folder = project(PLAIN)
+    const result = await strut(folder, ['services:up'])
+    expect(result.code, result.output).toBe(0)
+    expect(result.output).toContain(
+      'the Docker name "shop" (COMPOSE_PROJECT_NAME in .env) has no code of its own',
+    )
+    expect(result.output).toContain('keeping its data: node strut services:rename')
+  })
+
+  it('destroy and down --volumes under a plain name ignore --yes / --force: the name must be typed', async () => {
+    const folder = project(PLAIN)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    for (const command of [
+      ['services:destroy', '--yes'],
+      ['services:destroy', '--force'],
+      ['services:down', '--volumes', '--force'],
+    ]) {
+      const result = await strut(folder, command, objects)
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain(
+        'has no code of its own, so another project folder may use it too',
+      )
+      expect(result.output).toContain('--yes and --force are not enough')
+      expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
+    }
+  })
+
+  it('services:rename copies each named volume to the new name, then writes .env; the old ones stay', async () => {
+    const folder = project(PLAIN)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const result = await strut(folder, ['services:rename', '--yes'], objects)
+    expect(result.code, result.output).toBe(0)
+    const fresh = /^COMPOSE_PROJECT_NAME=(shop-[0-9a-f]{6})$/m.exec(
+      readFileSync(join(folder, '.env'), 'utf8'),
+    )?.[1]
+    expect(fresh).toBeDefined()
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toContain('DB_CONNECTION=mysql\n')
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'down')).toEqual([['down']])
+    for (const key of ['db-data', 'node-modules']) {
+      expect(result.calls).toContainEqual([
+        'volume',
+        'create',
+        '--label',
+        `com.docker.compose.project=${fresh}`,
+        '--label',
+        `com.docker.compose.volume=${key}`,
+        `${fresh}_${key}`,
+      ])
+      expect(result.calls).toContainEqual([
+        'run',
+        '--rm',
+        '--user',
+        '0:0',
+        '--entrypoint',
+        'sh',
+        '-v',
+        `shop_${key}:/from:ro`,
+        '-v',
+        `${fresh}_${key}:/to`,
+        'node:24-alpine',
+        '-c',
+        'cp -a /from/. /to/',
+      ])
+    }
+    expect(result.calls.some((call) => call[0] === 'volume' && call[1] === 'rm')).toBe(false)
+    expect(result.output).toContain('docker volume rm shop_db-data shop_node-modules')
+  })
+
+  it('a copy that fails removes the new volumes again and leaves .env as it was', async () => {
+    const folder = project(PLAIN)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const result = await strut(folder, ['services:rename', '--yes'], {
+      ...objects,
+      FAKE_FAIL_RUN: '1',
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Nothing was changed: .env still says shop')
+    const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
+    expect(removed?.slice(2)).toHaveLength(1)
+    expect(removed?.[2]).toMatch(/^shop-[0-9a-f]{6}_db-data$/)
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(PLAIN)
+  })
+
+  it('without --yes and without a terminal: says what it would do, changes nothing', async () => {
+    const folder = project(PLAIN)
+    const result = await strut(folder, ['services:rename'], objects)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('node strut services:rename --yes')
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(PLAIN)
+    expect(result.calls.some((call) => call.includes('create') || call.includes('down'))).toBe(
+      false,
+    )
   })
 })

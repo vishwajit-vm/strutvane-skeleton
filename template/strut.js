@@ -18,6 +18,7 @@
 //   use; `services:up`, `dev` and `start` check every published port first and move a taken one
 //   to a free port (saved in .env, printed); a second `dev` replaces only the server, never a
 //   container; `services:destroy` removes this project's containers, volumes and network only;
+//   `services:rename` gives a project with a plain (maybe shared) name its own, keeping its data;
 // - the Sail-style pass-throughs `node strut npm|npx|node <args>` and `node strut shell`;
 // - everything else is a framework command: it runs the `strutvane` program of the installed
 //   @strutvane/framework (migrate, make:*, dev, list, ...). Arguments are passed as they are, with
@@ -25,7 +26,7 @@
 //
 // From strutvane-skeleton (template/strut.js). You may change it; `npm run setup` never overwrites it.
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -117,11 +118,69 @@ const PROJECT_LABEL = 'com.docker.compose.project'
 /** The folder Compose records as a container's project folder: where docker/compose.yaml is. */
 const COMPOSE_FOLDER = join(root, 'docker')
 
-/** The Docker name of this project (`docker compose -p`), from .env. */
+/** A Docker name strut.js accepts: lowercase letters, digits and "-", not starting with "-". */
+const COMPOSE_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/** A new Docker name for this project: `<base>-<6 random hex>` (create-strutvane does the same). */
+function newProjectName(base) {
+  const plain =
+    String(base)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/^-+/, '') || 'app'
+  return `${plain.replace(/-[0-9a-f]{6}$/, '')}-${randomBytes(3).toString('hex')}`
+}
+
+/**
+ * Does the name carry a code of its own (`shop-3fa91c`)? A plain name (`shop`, from an older
+ * installer or typed by hand) may be used by other project folders too.
+ */
+function hasOwnCode(project) {
+  return /-[0-9a-f]{6}$/.test(project)
+}
+
+/**
+ * The Docker name of this project (`docker compose -p`), from .env. Refused unless it is
+ * lowercase letters, digits and "-" (`services:rename` accepts any, to move away from one).
+ */
 function projectName() {
   const project = readEnv().COMPOSE_PROJECT_NAME
   if (!project) stop('COMPOSE_PROJECT_NAME is missing in .env. Run: npm run setup')
+  if (!COMPOSE_NAME.test(project) && command !== 'services:rename') {
+    stop(
+      `COMPOSE_PROJECT_NAME in .env is "${project}": use lowercase letters, digits and "-" only, starting with a letter or digit. To change it and keep your data: node strut services:rename`,
+    )
+  }
   return project
+}
+
+/**
+ * A plain name (no code of its own) may be another folder's too: say so once, with the fix that
+ * keeps the data.
+ */
+function warnSharedName(project) {
+  if (hasOwnCode(project)) return
+  process.stderr.write(
+    `Note: the Docker name "${project}" (COMPOSE_PROJECT_NAME in .env) has no code of its own, so another project folder may use it too. Give this project its own name, keeping its data: node strut services:rename\n`,
+  )
+}
+
+/**
+ * Deleting under a plain name asks for the name to be typed, always: `--yes` / `--force` are not
+ * enough, because another folder may use the same name.
+ */
+function confirmSharedName(project, what) {
+  if (hasOwnCode(project)) return false
+  if (!interactive) {
+    stop(
+      `Nothing was deleted. The Docker name "${project}" has no code of its own, so another project folder may use it too: ${what} needs the name typed in a terminal (--yes and --force are not enough). Or first give this project its own name, keeping its data: node strut services:rename`,
+    )
+  }
+  process.stdout.write(
+    `The Docker name "${project}" has no code of its own: another project folder may use it too. Type ${project} to confirm: `,
+  )
+  if (typedLine() !== project) stop('Not confirmed: nothing was deleted.')
+  return true
 }
 
 /**
@@ -222,16 +281,6 @@ function projectContainers(project) {
       const [name = '', service = '', state = '', folder = '', ports = ''] = line.split('\t')
       return { name, service, state, folder, ports: publishedHostPorts(ports) }
     })
-}
-
-/**
- * Short, stable hash of this folder's absolute path: the same as create-strutvane's
- * `uniqueComposeName` (test vectors in both repositories), so a suggested name matches the one a
- * new project would get.
- */
-function folderHash(folder) {
-  const path = process.platform === 'win32' ? resolve(folder).toLowerCase() : resolve(folder)
-  return createHash('sha256').update(path).digest('hex').slice(0, 6)
 }
 
 let ownProjectChecked = ''
@@ -347,14 +396,14 @@ function ownProject(containers, use = 'read') {
   const others = foreign.filter((container) => container.where === 'present')
   if (others.length > 0) {
     const folder = dirname(others[0].folder)
-    const suggestion = `${project.replace(/-[0-9a-f]{6}$/, '')}-${folderHash(root)}`
     stop(
       [
         `The Docker name "${project}" (COMPOSE_PROJECT_NAME in .env) is already used by another project folder: ${folder}`,
         `  its containers: ${others.map((container) => container.name).join(', ')}`,
-        'Nothing was run, so that project is untouched. Give this project its own name: set',
-        `  COMPOSE_PROJECT_NAME=${suggestion}`,
-        'in .env, then run: npm run setup   (it creates this project’s own containers, packages and database)',
+        'Nothing was run, so that project is untouched. The database under this name is the one that folder uses, and it stays there.',
+        'Give this project its own name: set',
+        `  COMPOSE_PROJECT_NAME=${newProjectName(project)}`,
+        'in .env, then run: npm run setup   (it creates this project’s own containers, packages and an empty database)',
       ].join('\n'),
     )
   }
@@ -599,6 +648,7 @@ async function ensureServices() {
   const project = projectName()
   const containers = projectContainers(project)
   ownProject(containers, 'start')
+  warnSharedName(project)
   const { services, ports } = publishedPorts()
   const runningService = (service) =>
     containers.some((container) => container.service === service && container.state === 'running')
@@ -872,6 +922,7 @@ function setup() {
 
 /** `services:down --volumes` deletes the database: confirm first (decision #6). */
 function confirmVolumes() {
+  if (confirmSharedName(projectName(), 'services:down --volumes')) return
   if (argv.includes('--force')) return
   if (!interactive) {
     stop(
@@ -1070,7 +1121,9 @@ function destroyServices() {
       '',
     ].join('\n'),
   )
-  if (!argv.includes('--yes') && !argv.includes('--force')) {
+  if (confirmSharedName(project, 'services:destroy')) {
+    // Confirmed by typing the name.
+  } else if (!argv.includes('--yes') && !argv.includes('--force')) {
     if (!interactive) {
       stop(`Nothing was removed. To confirm without a question: node strut services:destroy --yes`)
     }
@@ -1103,6 +1156,117 @@ function destroyServices() {
       `Removed ${project}'s Docker data:`,
       ...found,
       'To start again (new containers, packages and an empty database): npm run setup',
+      '',
+    ].join('\n'),
+  )
+  return 0
+}
+
+/**
+ * `node strut services:rename [--yes]`: give this project a Docker name of its own
+ * (`<name>-<6 random hex>`), keeping its data. For a project whose name has no code of its own
+ * (made by an older installer, or typed by hand), which another folder may use too.
+ *
+ * Its containers are stopped (`docker compose down`, volumes kept), each of its named volumes is
+ * copied to a new volume under the new name (with the app image: `cp -a`), and only then is the
+ * new name written to .env. The old volumes stay until you remove them (the command is printed),
+ * so nothing is lost if anything fails; on a failure the new volumes are removed again and .env
+ * is unchanged.
+ */
+function renameProject() {
+  const project = projectName()
+  const containers = projectContainers(project)
+  ownProject(containers, 'remove')
+  const fresh = newProjectName(project)
+  const objects = projectObjects(project, containers)
+  // Named volumes only: an anonymous one belongs to its container and is recreated empty.
+  const volumes = objects.volumes
+    .filter((volume) => volume.startsWith(`${project}_`))
+    .map((volume) => ({ from: volume, key: volume.slice(project.length + 1) }))
+  const config = compose(['config', '--format', 'json'], { capture: true, use: 'config' })
+  let image = ''
+  try {
+    image = String(JSON.parse(String(config.stdout)).services?.app?.image ?? '')
+  } catch {}
+  if (volumes.length > 0 && image === '') {
+    stop(
+      'docker/compose.yaml does not name the app image, so the data cannot be copied. Nothing was changed.',
+    )
+  }
+  process.stdout.write(
+    [
+      `This gives the project its own Docker name: ${project} → ${fresh} (COMPOSE_PROJECT_NAME in .env).`,
+      ...(volumes.length > 0
+        ? [
+            `Its data is copied to new volumes: ${volumes.map((volume) => `${volume.from} → ${fresh}_${volume.key}`).join(', ')}.`,
+          ]
+        : ['Docker holds no data under the old name: only .env changes.']),
+      ...(containers.length > 0
+        ? ['Its containers are stopped first (node strut services:up starts them again).']
+        : []),
+      'The old volumes are kept until you remove them.',
+      '',
+    ].join('\n'),
+  )
+  if (!argv.includes('--yes')) {
+    if (!interactive)
+      stop('Nothing was changed. To confirm without a question: node strut services:rename --yes')
+    process.stdout.write(`Type ${project} to confirm: `)
+    if (typedLine() !== project) stop('Not confirmed: nothing was changed.')
+  }
+  if (containers.length > 0) {
+    const down = compose(['down'], { use: 'remove' })
+    if (down.status !== 0) stop('The containers did not stop (see above). Nothing was changed.')
+  }
+  const made = []
+  const undo = (why) => {
+    if (made.length > 0) docker(['volume', 'rm', ...made])
+    stop(
+      `${why} Nothing was changed: .env still says ${project}, and its volumes are as they were.`,
+    )
+  }
+  for (const volume of volumes) {
+    const target = `${fresh}_${volume.key}`
+    // Labelled like Compose's own, so `docker compose up` under the new name uses it as is.
+    const created = docker([
+      'volume',
+      'create',
+      '--label',
+      `${PROJECT_LABEL}=${fresh}`,
+      '--label',
+      `com.docker.compose.volume=${volume.key}`,
+      target,
+    ])
+    if (created.status !== 0)
+      undo(`Docker could not create the volume ${target} (${String(created.stderr).trim()}).`)
+    made.push(target)
+    const copied = docker([
+      'run',
+      '--rm',
+      '--user',
+      '0:0',
+      '--entrypoint',
+      'sh',
+      '-v',
+      `${volume.from}:/from:ro`,
+      '-v',
+      `${target}:/to`,
+      image,
+      '-c',
+      'cp -a /from/. /to/',
+    ])
+    if (copied.status !== 0)
+      undo(`Copying ${volume.from} failed (${String(copied.stderr).trim()}).`)
+  }
+  setEnvValues({ COMPOSE_PROJECT_NAME: fresh })
+  process.stdout.write(
+    [
+      `Done: this project's Docker name is ${fresh}. Start it: node strut services:up`,
+      ...(volumes.length > 0
+        ? [
+            `When everything works, remove the old volumes: docker volume rm ${volumes.map((volume) => volume.from).join(' ')}`,
+          ]
+        : []),
       '',
     ].join('\n'),
   )
@@ -1330,6 +1494,7 @@ if (dockerMode() && !inContainer) {
     process.exit(0)
   }
   if (command === 'services:destroy') process.exit(destroyServices())
+  if (command === 'services:rename') process.exit(renameProject())
   if (command === 'services:down') {
     const volumes = argv.includes('--volumes')
     if (volumes) confirmVolumes()
@@ -1350,7 +1515,7 @@ if (dockerMode() && !inContainer) {
   }
   if (command.startsWith('services:')) {
     stop(
-      `Unknown command ${command}. The services commands: services:up [--adopt-moved], services:down [--volumes], services:status, services:logs [service], services:destroy [--yes]`,
+      `Unknown command ${command}. The services commands: services:up [--adopt-moved], services:down [--volumes], services:status, services:logs [service], services:destroy [--yes], services:rename [--yes]`,
     )
   }
   // A server needs its containers: start what is not running (after the port checks), so a

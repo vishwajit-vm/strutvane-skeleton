@@ -10,7 +10,15 @@
   OS's path form, drive/share/mount not connected, remote DOCKER_HOST or context: refused unless
   `--adopt-moved`). Only `services:up`/`dev`/`start` take back 'gone' containers; down, destroy and
   container commands refuse and point at `services:up`. Each old folder is listed.
-- [ ] 4 (legacy plain names), 6 (setEnvValues), 5 (name check), 7 (realpath), exit-137 line.
+- [x] 4: a name without its own code (`-<6 hex>`) is treated as shared: a note at services:up /
+  dev; destroy and `services:down --volumes` need the name typed (--yes/--force ignored, refused
+  without a terminal). New `services:rename [--yes]`: stops the containers, copies each named
+  volume to `<new>_<key>` (labelled like Compose's, `cp -a` in the app image), then writes .env;
+  old volumes kept (command printed); a failed copy removes the new volumes, .env unchanged.
+- [x] 5 (skeleton half): COMPOSE_PROJECT_NAME must match `^[a-z0-9][a-z0-9-]*$` (stop with the
+  fix; `services:rename` accepts any, to move away from one). The suggested name is random now
+  (`newProjectName`), folderHash is gone; the refusal says the database stays with the other folder.
+- [ ] 6 (setEnvValues), 7 (realpath in samePath), 8 (ps --format json), exit-137 line.
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).
