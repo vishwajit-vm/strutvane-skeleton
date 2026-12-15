@@ -35,7 +35,7 @@
   - `services:rename` copied the data, and Compose took the labelled volume as its own;
   - plain-name destroy `--yes` was refused;
   - the exit-137 line showed after `docker rm -f` and after `services:down`. The first run showed a race (the exec ends before Docker reports the container gone), so strut.js now looks again for up to 3 s.
-- [ ] Re-gate after the 137 race fix (head after this commit).
+- [x] Re-gate at 031e057 (slot runner): exit 0, 158 passed / 28 skipped.
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).
