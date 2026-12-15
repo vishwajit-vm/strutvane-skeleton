@@ -104,7 +104,8 @@ if (args[0] === 'ps') {
   // JSON like Docker: the given volumes that exist, with their Compose project label.
   const labels = JSON.parse(process.env.FAKE_VOLUME_LABELS ?? '{}')
   const all = new Set([...(process.env.FAKE_VOLUMES_ALL ?? '').split('\\n').filter(Boolean), ...Object.keys(labels)])
-  const found = state.removed && process.env.FAKE_STICKY !== '1' ? [] : args.slice(2).filter((name) => all.has(name))
+  const prefix = process.env.FAKE_VOLUMES_EXIST_PREFIX
+  const found = state.removed && process.env.FAKE_STICKY !== '1' ? [] : args.slice(2).filter((name) => all.has(name) || (prefix !== undefined && name.startsWith(prefix)))
   out(JSON.stringify(found.map((name) => ({ Name: name, Labels: labels[name] ? { 'com.docker.compose.project': labels[name] } : null }))))
   if (found.length < args.length - 2) process.exitCode = 1
 } else if (args[0] === 'run' && process.env.FAKE_FAIL_RUN === '1') {

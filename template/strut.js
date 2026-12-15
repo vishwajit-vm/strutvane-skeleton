@@ -1460,12 +1460,29 @@ function renameProject() {
   const project = projectName()
   const containers = projectContainers(project)
   ownProject(containers, 'remove')
+  // A running dev server or command would lose its containers halfway: stop them first.
+  const running = containers.filter((container) => container.state === 'running')
+  if (running.length > 0) {
+    stop(
+      `This project's containers are running (${running.map((container) => container.name).join(', ')}). Stop it first (close npm run dev, then node strut services:down), then run node strut services:rename again. Nothing was changed.`,
+    )
+  }
   const fresh = newProjectName(project)
   const objects = projectObjects(project, containers)
+  const anonymous = objects.volumes.filter((volume) => ANONYMOUS_VOLUME.test(volume))
   // Named volumes only: an anonymous one belongs to its container and is recreated empty.
   const volumes = objects.volumes
     .filter((volume) => volume.startsWith(`${project}_`))
     .map((volume) => ({ from: volume, key: volume.slice(project.length + 1) }))
+  // Never touch a volume that exists already: only the ones this run creates are undone.
+  const existing = volumes
+    .map((volume) => `${fresh}_${volume.key}`)
+    .filter((target) => docker(['volume', 'inspect', target]).status === 0)
+  if (existing.length > 0) {
+    stop(
+      `A volume with the new name exists already (${existing.join(', ')}). Run node strut services:rename again (it picks another name). Nothing was changed.`,
+    )
+  }
   const config = compose(['config', '--format', 'json'], { capture: true, use: 'config' })
   let image = ''
   try {
@@ -1483,9 +1500,14 @@ function renameProject() {
         ? [
             `Its data is copied to new volumes: ${volumes.map((volume) => `${volume.from} → ${fresh}_${volume.key}`).join(', ')}.`,
           ]
-        : ['Docker holds no data under the old name: only .env changes.']),
+        : ['Docker holds no named volume under the old name: only .env changes.']),
+      ...(anonymous.length > 0
+        ? [
+            `Anonymous volumes (${anonymous.join(', ')}) are not copied: they belong to the old containers, and the new ones start with empty ones.`,
+          ]
+        : []),
       ...(containers.length > 0
-        ? ['Its containers are stopped first (node strut services:up starts them again).']
+        ? ['Its stopped containers are removed first (node strut services:up makes new ones).']
         : []),
       'The old volumes are kept until you remove them.',
       '',
@@ -1502,12 +1524,17 @@ function renameProject() {
     if (down.status !== 0) stop('The containers did not stop (see above). Nothing was changed.')
   }
   const made = []
+  const removeMade = () => {
+    if (made.length > 0) docker(['volume', 'rm', ...made.splice(0)])
+  }
   const undo = (why) => {
-    if (made.length > 0) docker(['volume', 'rm', ...made])
+    removeMade()
     stop(
       `${why} Nothing was changed: .env still says ${project}, and its volumes are as they were.`,
     )
   }
+  // If writing .env fails after the copy (it stops the run), the copies go again.
+  process.on('exit', removeMade)
   for (const volume of volumes) {
     const target = `${fresh}_${volume.key}`
     // Labelled like Compose's own, so `docker compose up` under the new name uses it as is.
@@ -1542,6 +1569,7 @@ function renameProject() {
       undo(`Copying ${volume.from} failed (${String(copied.stderr).trim()}).`)
   }
   setEnvValues({ COMPOSE_PROJECT_NAME: fresh })
+  process.off('exit', removeMade)
   writeNameRecord(fresh, true)
   process.stdout.write(
     [

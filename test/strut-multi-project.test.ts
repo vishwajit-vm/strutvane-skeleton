@@ -869,7 +869,10 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
 
   const PLAIN = 'COMPOSE_PROJECT_NAME=shop\nDB_CONNECTION=mysql\n'
   const objects = {
-    FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db' }]),
+    FAKE_CONTAINERS: containers([
+      { service: 'app', state: 'exited' },
+      { service: 'db', state: 'exited' },
+    ]),
     FAKE_VOLUMES: 'shop_db-data\nshop_node-modules\n',
     FAKE_VOLUME_LABELS: JSON.stringify({ 'shop_db-data': 'shop', 'shop_node-modules': 'shop' }),
     FAKE_CONFIG: JSON.stringify({
@@ -965,6 +968,47 @@ describe('Docker names: checked, and a plain name is treated as shared', () => {
     const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
     expect(removed?.slice(2)).toHaveLength(1)
     expect(removed?.[2]).toMatch(/^shop-[0-9a-f]{6}_db-data$/)
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(PLAIN)
+  })
+
+  it('rename refuses while the project runs, and never reuses a volume that exists', async () => {
+    const folder = project(PLAIN, 'shop', false)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const running = await strut(folder, ['services:rename', '--yes'], {
+      ...objects,
+      FAKE_CONTAINERS: containers([{ service: 'app' }]),
+    })
+    expect(running.code).toBe(1)
+    expect(running.output).toContain('Stop it first')
+    const taken = await strut(folder, ['services:rename', '--yes'], {
+      ...objects,
+      FAKE_VOLUMES_EXIST_PREFIX: 'shop-',
+    })
+    expect(taken.code).toBe(1)
+    expect(taken.output).toContain('A volume with the new name exists already')
+    for (const result of [running, taken]) {
+      expect(result.calls.some((call) => call.includes('create') || call.includes('down'))).toBe(
+        false,
+      )
+      expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(PLAIN)
+    }
+  })
+
+  it('rename: .env that cannot be written removes the copies again; anonymous volumes are named as not copied', async () => {
+    const folder = project(PLAIN, 'shop', false)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    writeFileSync(join(folder, '.env.lock'), '1 other\n') // another strut.js run holds .env
+    const result = await strut(folder, ['services:rename', '--yes'], {
+      ...objects,
+      FAKE_MOUNTS: `${'cd'.repeat(32)}\n`,
+      FAKE_VOLUMES_ALL: `${'cd'.repeat(32)}\n`,
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain(`Anonymous volumes (${'cd'.repeat(32)}) are not copied`)
+    const created = result.calls.filter((call) => call[0] === 'volume' && call[1] === 'create')
+    const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
+    expect(created).toHaveLength(2)
+    expect(removed?.slice(2).sort()).toEqual(created.map((call) => call.at(-1)).sort())
     expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(PLAIN)
   })
 
