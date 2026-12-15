@@ -1,54 +1,111 @@
-# fix/test-db-half-applied: npm test never stuck on a half-migrated test database (S-01, 2026-12-14)
+# fix/multi-project-docker: several projects on one computer, Docker mode (2026-12-14)
 
-From the Docker + MySQL installer acceptance run (hub
-`packages/_work/_acceptance/ACCEPTANCE-2026-12-14-installer.md`, S-01 / I-01). Branch off
-`origin/main` 9010c51. PR to `main`, not merged.
+## Second review (2026-12-15, session 4; order N2, N1, N3, N4, N5, N6, N7, N8, N9)
+- [x] N2: `services:down --volumes` runs `compose down` (no -v), then removes only projectObjects'
+  volumes and prints the kept ones.
+- [x] N1 + N5: `.strutvane/local/docker-name.json` `{ name, folder (real path), generated }`
+  (installer writes it when it claims the name; `services:rename` writes generated: true; the
+  first start of a project without one writes generated: false). Start in another folder than the
+  record: original folder still there → copy → refused (services:rename / new name); gone → asks
+  moved/copied in a terminal, else refused until `--adopt-moved` (then the record follows).
+  `sharedNameReason` replaces the shape test: deletes need the typed name unless the name was
+  generated for this very folder. Rename no longer prints `docker volume rm` for the old volumes.
+- [x] N3: "gone" containers are never taken over without `--adopt-moved` or a "y" in a terminal
+  (services:up / dev / start included); a POSIX mount root counts only when it is on another
+  device than its parent; `/.dockerenv`, REMOTE_CONTAINERS or CODESPACES → every folder unknown.
+  (A Linux test run inside a container sees /.dockerenv: the folder tests expect "unknown" there.)
+- [x] N4: when docker/compose.yaml cannot be read, only `<project>_*` and anonymous mounted
+  volumes are removed; other labelled volumes are kept ("maybe shared").
+- [x] N6: the lock holds `<pid> <nonce>`; a stale one is renamed aside under a unique name and
+  re-checked (a fresh one is put back); the lock is deleted only while it still holds our nonce.
+- [ ]
+- [x] N7: samePath resolves each side on its own; both real → exact; else no case on win32/darwin.
+- [x] N9: rename refuses while any of its containers runs; refuses when a target volume exists
+  (checked with `volume inspect` before anything changes); only volumes this run created are
+  removed on failure, also when writing .env fails afterwards (exit handler); anonymous volumes
+  are named as not copied.
+- [x] Gate (head 675f42c, slot runner): `npm ci` + `npm run ci` exit 0: 167 passed / 28 skipped. Real-Docker proof of N1/N2/N3 green (hub acceptance file, "Second review"). PR body updated.
 
-- **Defect:** a feature-test run cut off while migrating the MySQL test database (hook timeout,
-  Ctrl+C) left it half-applied (MySQL commits each DDL on its own), and every later `npm test`
-  failed with `Duplicate column name 'current_team_id'`.
-- **Fix (`template/tests/support/test-database.ts`):** still only migrates normally (so test files
-  starting together leave each other's tables alone), but rebuilds the test database from scratch
-  (`freshMigrations` = `migrate:fresh`, test connection only) when (a) `schemaMigrationStatus`
-  reports drift (a `partial` migration, or one changed/deleted since it ran), or (b) migrating
-  fails with `migration_partial|migration_failed|migration_changed|migration_file_missing|
-  not_null_without_default` (e.g. a statement that committed but was never recorded). Never on
-  `migration_locked` or a broken migration file. One stderr line says it rebuilt. If even the
-  rebuilt database fails, the error says how to recreate it by hand (DROP/CREATE DATABASE, or
-  delete the SQLite file). Migration lock wait 110 s (below the hook's 120 s).
-- **Guards before anything can be dropped** (`template/tests/support/test-database-guard.ts`, new,
-  no framework import so the repo's own tests cover it): the old checks (empty, same as
-  `DB_DATABASE`, `DB_URL`/`DB_MIGRATION_URL`) plus: `DB_TEST_DATABASE` must be named as a test
-  database (`test`/`tests`/`testing` as a whole word of its last path part: `acme_test`,
-  `database/testing.sqlite`; the installer's and `.env.example`'s names pass), and on
-  MySQL/MariaDB/PostgreSQL the server is asked which database the connection reached
-  (`DATABASE()` / `current_database()`), which must be that test database.
-- **`tests/feature/health.test.ts`:** `beforeAll(…, 120_000)` (API-only apps get no installer
-  `vitest.config.ts`, so I-01's hookTimeout never reached them).
-- **Tests:** `test/test-database-guard.test.ts` (11, unit); `test/render.test.ts` F-25 updated
-  (one `freshMigrations` call, after the connected-database check; the 120 s hook);
-  `test/integration.test.ts` +4 (SQLite with hand-made MySQL states: a `progress` row and an
-  unrecorded migration are rebuilt and `npm test` passes; a clean database is not rebuilt; a
-  non-test name is refused and its file never created). `skeleton.json` lists the new file.
-- **Verified (2026-12-14, Windows):** `npm ci` + `npm run ci` 3x: 120 passed, 26 skipped each (21 integration
-  without tarballs + 5 POSIX-only).
-  Integration with `npm pack @strutvane/framework@0.5.4` + `@strutvane/auth@0.5.2`: 21/21.
-  By hand against MySQL 8.4 in Docker (container `sk1214-mysql`, removed): a rendered
-  mysql+auth app; `progress = 3` on `add_auth_columns_to_users_table` reproduced the exact
-  acceptance failure with the OLD helper (`Duplicate column name 'current_team_id'`, statement 4
-  of 4); the new helper rebuilt and passed 4/4; an unrecorded migration rebuilt and passed; a
-  clean run did not rebuild; the dev database was untouched; `DB_TEST_DATABASE=sk1214_copy` was
-  refused. A real kill of `vitest` mid-migration (taskkill after 3 s) left
-  `create_auth_tables` at progress 22; the next run rebuilt and passed 4/4.
-- **Not verified:** PostgreSQL and MariaDB servers; the connected-database mismatch refusal against
-  a real server (no way to make the connection reach another database from .env); macOS/Linux.
-- **Known limit:** when several feature files start together on an already half-applied MySQL test
-  database, each may decide to rebuild; a later rebuild can drop tables while another file runs
-  (that run may fail once; the database is left clean for the next).
-- **After merge:** re-vendor into create-strutvane (`npm run vendor:skeleton -- --ref <main sha>`).
-  Its fake framework `test/fixtures/packages/strutvane-framework/database.js` only has the old
-  API: it needs `schemaMigrationStatus`, `freshMigrations`, `MigrationError`, `sql` and
-  `connection.grammar.dialect` / `connection.run` for `test/e2e.test.ts`'s `npm test`.
+## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)
+- [x] 2: `services:destroy` removes a volume only when it is this project's: labelled with this
+  Docker name, or `<project>_<key>` for a declared key, or anonymous and mounted by its containers.
+  Volumes the compose file marks external or names itself (`name:`), and volumes labelled with
+  another project, are listed as kept. Labels come from `docker volume inspect` (JSON).
+- [x] 3: a container folder is 'present' (the project folder or its docker folder exists: refused),
+  'gone' (native path, drive/mount there, folder missing: a moved project) or 'unknown' (another
+  OS's path form, drive/share/mount not connected, remote DOCKER_HOST or context: refused unless
+  `--adopt-moved`). Only `services:up`/`dev`/`start` take back 'gone' containers; down, destroy and
+  container commands refuse and point at `services:up`. Each old folder is listed.
+- [x] 4: a name without its own code (`-<6 hex>`) is treated as shared: a note at services:up /
+  dev; destroy and `services:down --volumes` need the name typed (--yes/--force ignored, refused
+  without a terminal). New `services:rename [--yes]`: stops the containers, copies each named
+  volume to `<new>_<key>` (labelled like Compose's, `cp -a` in the app image), then writes .env;
+  old volumes kept (command printed); a failed copy removes the new volumes, .env unchanged.
+- [x] 5 (skeleton half): COMPOSE_PROJECT_NAME must match `^[a-z0-9][a-z0-9-]*$` (stop with the
+  fix; `services:rename` accepts any, to move away from one). The suggested name is random now
+  (`newProjectName`), folderHash is gone; the refusal says the database stays with the other folder.
+- [x] 6: setEnvValues: function replacer (no `$&`), exclusive `.env.lock` ('wx', 2 s wait, a lock
+  older than 30 s is cleared) around read + rename, temp file always deleted (it holds secrets) and
+  a message on a failed rename, a symlinked .env written through its target.
+- [x] 7: samePath compares realpathSync.native of both sides when both exist, without case on
+  win32 and darwin (a link/junction to this folder is this folder).
+- [x] 8 (skeleton half): `docker ps` fields read as JSON (`[[json ...]]` per field, tab between);
+  an unreadable listing stops before anything runs.
+- [x] exit-137: `execIn` checks the container after a 137/143/signal and prints a "Stopped: the
+  app container stopped or was removed" line with `node strut services:up`.
+- [x] Gate (slot runner) at 0b22f3e: exit 0, 158 passed / 28 skipped.
+- [x] Real-Docker re-proof (hub `_work/_acc1215mp/proof2.log`, `proof3.log`, `proof4.log`):
+  - destroy kept a `name:`-shared and an external volume;
+  - a moved folder: down and destroy refused, then `services:up` recreated the containers for the new folder;
+  - the installer's findLeftovers read the real JSON (running + other folder);
+  - `services:rename` copied the data, and Compose took the labelled volume as its own;
+  - plain-name destroy `--yes` was refused;
+  - the exit-137 line showed after `docker rm -f` and after `services:down`. The first run showed a race (the exec ends before Docker reports the container gone), so strut.js now looks again for up to 3 s.
+- [x] Re-gate at 031e057 (slot runner): exit 0, 158 passed / 28 skipped.
+
+create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
+touch `template/tests/**` (skeleton#16 owns that).
+
+- **Done (strut.js, host side):**
+  - every docker call gets `DOCKER_CLI_HINTS=false` (no "What's next … Gordon" adverts);
+  - the Docker name must be this folder's own: `docker ps -a --filter label=com.docker.compose.project=<name>`
+    and the `com.docker.compose.project.working_dir` label; containers of another folder under the
+    same name stop every command before it runs, with a suggested `COMPOSE_PROJECT_NAME=<base>-<6 hex>`
+    (sha256 of the absolute folder, lower-cased on Windows: the same rule as create-strutvane's
+    `uniqueComposeName`);
+  - `services:up`, `dev`, `start`: `ensureServices()` reads the published ports from
+    `docker compose config --format json`, skips the ones a running container of this project already
+    publishes, moves a taken one to the next free port (APP_PORT moves APP_URL too; FORWARD_<SERVICE>_PORT
+    otherwise), saves it in `.env` (temp file + rename, other lines kept) and prints it; `compose up`
+    runs only when something is not running or moved; a port taken during `up` is moved and retried
+    (4 tries) and Docker's raw "port is already allocated" line is filtered from the output; a running
+    container that lost its binding is recreated alone (`--no-deps --force-recreate <svc>`);
+  - `services:destroy [--yes]`: lists the project's containers, every volume they mount, the volumes and
+    networks with the exact project label; asks (type the Docker name) or `--yes`; removes with
+    `rm -f -v`, `volume rm`, `network rm`; lists again and fails with the fix if anything is left;
+  - unknown `services:*` → the list of real ones.
+- **Done (strut.js, in the container):** a replacing `dev`/`start` writes `<mark>.replaced`, stops only the
+  old server's tree (not its `node strut`), which then prints `Stopped: another "npm run dev" of this
+  project took over …` and exits 0. Containers are never restarted by a second dev (no `compose up` when
+  everything runs).
+- **Tests:** `test/fake-docker.ts` (shared fake engine), `test/strut-multi-project.test.ts` (21), D-04 tests
+  extended (takeover note, exit 0, own Ctrl+C keeps no note). Windows: `npm ci` + `npm run ci` exit 0,
+  130 passed / 23 skipped. Linux (`node:24` container `mp1214-skeltest`, --rm): strut-docker + multi-project
+  37 passed / 1 skipped (the Windows-only case test).
+- **2026-12-15 (second session):** reviewed the WIP. Added: containers recorded for a folder that
+  no longer exists are this project, moved (`services:up`/`dev` recreate them with
+  `--force-recreate`, volumes kept; other commands say to run `services:up`); a folder that still
+  has `docker/compose.yaml` is still refused. `services:destroy` keeps only anonymous (64-hex) or
+  `<project>_`-prefixed mounted volumes (never another project's) and also removes the compose
+  file's declared volumes that lost their labels (`docker volume inspect`, exact names; external
+  ones never). Merged origin/main (skeleton#16, a517b6a).
+- **Tests:** Windows `npm ci` + `npm run ci` exit 0: 143 passed / 27 skipped. Linux (`node:24`,
+  `mp1215-skeltest`, --rm): strut-docker + multi-project 39 passed / 1 skipped.
+- **Next:** real-Docker proof (three projects; hub `_acceptance/ACCEPTANCE-2026-12-15-multi-project.md`);
+  re-vendored into create-strutvane `fix/multi-project-docker`.
+- **How to verify:** `npm ci; npm run ci`; Linux: `docker run --rm -v <worktree>:/src:ro node:24 sh -c
+  'cp the tree without node_modules to /w; npm ci; npx vitest run test/strut-docker.test.ts
+  test/strut-multi-project.test.ts'`.
 
 # fix/docker-acceptance-1213: strut.js in Docker mode (2026-12-14)
 

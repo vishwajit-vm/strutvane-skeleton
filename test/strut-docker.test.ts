@@ -27,15 +27,8 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { FAKE_DOCKER } from './fake-docker.ts'
 import { manifest, TEMPLATE, templateText } from './helpers.ts'
-
-/** A fake docker: logs its arguments, answers `compose ps` from FAKE_RUNNING, exits 0. */
-const FAKE_DOCKER = `
-const { appendFileSync } = require('node:fs')
-const args = process.argv.slice(2)
-appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + '\\n')
-if (args.includes('ps') && args.includes('--services')) process.stdout.write(process.env.FAKE_RUNNING ?? '')
-`
 
 /** The secret the D-01 tests put in the environment: it must never reach docker's arguments. */
 const SECRET = 'not-a-real-password-7f3a' // trufflehog:ignore
@@ -84,7 +77,6 @@ function strut(args: string[], env: Record<string, string> = {}, cwd = app) {
       ...inherited,
       STRUT_CONTAINER_CLI: fakeDocker,
       FAKE_LOG: log,
-      FAKE_RUNNING: 'app\ndb\nmailpit\n',
       ...env,
     },
   })
@@ -395,6 +387,11 @@ describe.skipIf(process.platform !== 'linux')(
 
     it('dev stops the whole left-over tree (strut, framework, its child) and says so', async () => {
       const first = startServer('dev')
+      let firstOutput = ''
+      first.stderr?.on('data', (chunk: Buffer) => {
+        firstOutput += chunk.toString()
+      })
+      const firstExit = new Promise<number | null>((done) => first.once('exit', done))
       const [old] = await serversRecorded(1)
       expect(old && running(old.server) && running(old.child)).toBe(true)
       // The host side is gone (closed terminal), but the container still runs it. Start again:
@@ -405,8 +402,14 @@ describe.skipIf(process.platform !== 'linux')(
       })
       const [, fresh] = await serversRecorded(2)
       await new Promise((resolve) => setTimeout(resolve, 200))
-      expect(output).toContain('Stopping the server that was still running in the app container')
-      expect(first.exitCode !== null || first.signalCode !== null).toBe(true)
+      expect(output).toContain("Stopping this project's other dev server")
+      expect(output).toContain('The containers keep running.')
+      // The replaced terminal says what happened, in Strutvane's words, and nothing failed
+      // (issue #20: not Docker's "What's next" text, not npm's "Lifecycle script failed").
+      expect(await firstExit).toBe(0)
+      expect(firstOutput).toContain(
+        'Stopped: another "npm run dev" of this project took over (started in another terminal).',
+      )
       expect(old && running(old.server)).toBe(false)
       expect(old && running(old.child)).toBe(false)
       expect(fresh && running(fresh.server)).toBe(true)
@@ -417,12 +420,35 @@ describe.skipIf(process.platform !== 'linux')(
     })
 
     it('start replaces a left-over dev too (both serve on APP_PORT)', async () => {
-      startServer('dev')
+      const first = startServer('dev')
+      let firstOutput = ''
+      first.stderr?.on('data', (chunk: Buffer) => {
+        firstOutput += chunk.toString()
+      })
+      const firstExit = new Promise<number | null>((done) => first.once('exit', done))
       const [old] = await serversRecorded(1)
       startServer('start')
       await serversRecorded(2)
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(await firstExit).toBe(0)
       expect(old && running(old.server)).toBe(false)
+      expect(firstOutput).toContain('Stopped: another "npm start" of this project took over')
+      // No note is left behind for a server that is gone.
+      expect(
+        readdirSync(join(temp, 'strutvane-servers')).filter((name) => name.endsWith('.replaced')),
+      ).toEqual([])
+    })
+
+    it('a server that ends by itself (Ctrl+C, a crash) keeps its exit code and prints no note', async () => {
+      const first = startServer('dev')
+      const firstExit = new Promise<number | null>((done) => first.once('exit', done))
+      let firstOutput = ''
+      first.stderr?.on('data', (chunk: Buffer) => {
+        firstOutput += chunk.toString()
+      })
+      const [old] = await serversRecorded(1)
+      process.kill(old?.server ?? 0, 'SIGTERM')
+      expect(await firstExit).toBe(0)
+      expect(firstOutput).not.toContain('Stopped: another')
     })
 
     it('a mark whose pid was reused by another program is removed, and that program is left alone', async () => {
