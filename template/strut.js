@@ -1291,7 +1291,8 @@ function projectObjects(project, containers) {
           ...names,
         ])
   const labelled = listed(['volume', 'ls', '--filter', label, '--format', goTemplate('[[.Name]]')])
-  const declared = composeVolumes(project) ?? { own: new Set(), foreign: new Set() }
+  const config = composeVolumes(project)
+  const declared = config ?? { own: new Set(), foreign: new Set() }
   const candidates = [...new Set([...labelled, ...mounted, ...declared.own])]
   const owners = volumeOwners(candidates)
   const volumes = []
@@ -1301,6 +1302,14 @@ function projectObjects(project, containers) {
     if (owner === undefined) continue // does not exist
     if (declared.foreign.has(name)) kept.push(`${name} (external or shared in docker/compose.yaml)`)
     else if (owner !== '' && owner !== project) kept.push(`${name} (belongs to ${owner})`)
+    // Without a readable compose file a `name:` override cannot be told apart: only the names
+    // Compose itself gives (`<project>_<key>`) and anonymous volumes count.
+    else if (
+      config === undefined &&
+      !name.startsWith(`${project}_`) &&
+      !(ANONYMOUS_VOLUME.test(name) && mounted.includes(name))
+    )
+      kept.push(`${name} (docker/compose.yaml could not be read: maybe shared)`)
     else if (
       owner === project ||
       declared.own.has(name) ||

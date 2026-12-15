@@ -14,7 +14,9 @@
   (services:up / dev / start included); a POSIX mount root counts only when it is on another
   device than its parent; `/.dockerenv`, REMOTE_CONTAINERS or CODESPACES → every folder unknown.
   (A Linux test run inside a container sees /.dockerenv: the folder tests expect "unknown" there.)
-- [ ] N4 destroy when composeVolumes() is undefined; N5 generated-name marker; N6 lock nonce;
+- [x] N4: when docker/compose.yaml cannot be read, only `<project>_*` and anonymous mounted
+  volumes are removed; other labelled volumes are kept ("maybe shared").
+- [ ] N6 lock nonce;
   N7 exact realpath compare; N8 (installer) rename hint; N9 rename hardening.
 
 ## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)

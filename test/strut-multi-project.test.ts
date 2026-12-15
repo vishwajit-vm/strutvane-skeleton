@@ -810,6 +810,29 @@ describe('services:destroy removes this project’s Docker data only', () => {
     expect(result.output).toContain('shared-pg (external or shared in docker/compose.yaml)')
   })
 
+  it('without a readable compose file only <project>_* and anonymous volumes go', async () => {
+    const folder = project(ENV) // no docker/compose.yaml: Compose's config cannot be read
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      ...objects,
+      FAKE_MOUNTS: `${ANONYMOUS}\nshared-pg\n`,
+      FAKE_VOLUMES: 'shop-1a2b3c_db-data\nshared-pg\n',
+      FAKE_VOLUME_LABELS: JSON.stringify({
+        'shop-1a2b3c_db-data': 'shop-1a2b3c',
+        'shared-pg': 'shop-1a2b3c',
+      }),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')).toEqual([
+      'volume',
+      'rm',
+      ANONYMOUS,
+      'shop-1a2b3c_db-data',
+    ])
+    expect(result.output).toContain(
+      'shared-pg (docker/compose.yaml could not be read: maybe shared)',
+    )
+  })
+
   it('nothing there: says so and removes nothing', async () => {
     const folder = project(ENV)
     const result = await strut(folder, ['services:destroy', '--yes'], { FAKE_CONTAINERS: '' })
