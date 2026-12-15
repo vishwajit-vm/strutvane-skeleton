@@ -27,7 +27,15 @@
   an unreadable listing stops before anything runs.
 - [x] exit-137: `execIn` checks the container after a 137/143/signal and prints a "Stopped: the
   app container stopped or was removed" line with `node strut services:up`.
-- [ ] Gate once (slot runner); real-Docker proof of the risky paths (installer side too).
+- [x] Gate (slot runner) at 0b22f3e: exit 0, 158 passed / 28 skipped.
+- [x] Real-Docker re-proof (hub `_work/_acc1215mp/proof2.log`, `proof3.log`, `proof4.log`):
+  - destroy kept a `name:`-shared and an external volume;
+  - a moved folder: down and destroy refused, then `services:up` recreated the containers for the new folder;
+  - the installer's findLeftovers read the real JSON (running + other folder);
+  - `services:rename` copied the data, and Compose took the labelled volume as its own;
+  - plain-name destroy `--yes` was refused;
+  - the exit-137 line showed after `docker rm -f` and after `services:down`. The first run showed a race (the exec ends before Docker reports the container gone), so strut.js now looks again for up to 3 s.
+- [ ] Re-gate after the 137 race fix (head after this commit).
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).
