@@ -171,7 +171,10 @@ const ENV = 'COMPOSE_PROJECT_NAME=shop-1a2b3c\nDB_CONNECTION=mysql\n'
 describe('the Docker name belongs to this folder', () => {
   it('refuses a name another folder’s containers use, before running anything, and suggests a name of its own', async () => {
     const folder = project(ENV)
+    // Another Docker-mode project that still exists (its compose file is there).
     const other = resolve(root, 'elsewhere', 'shop', 'docker')
+    mkdirSync(other, { recursive: true })
+    writeFileSync(join(other, 'compose.yaml'), 'services: {}\n')
     for (const command of [['migrate'], ['services:up'], ['dev'], ['services:destroy', '--yes']]) {
       const result = await strut(folder, command, {
         FAKE_CONTAINERS: containers([
@@ -203,6 +206,32 @@ describe('the Docker name belongs to this folder', () => {
     })
     expect(result.code, result.output).toBe(0)
     expect(composeCalls(result.calls)).toEqual([['exec', '-T', 'app', 'node', 'strut', 'migrate']])
+  })
+
+  it('containers of a folder that no longer exists are this project, moved: services:up recreates them here', async () => {
+    const folder = project(ENV)
+    const gone = resolve(root, 'gone', 'shop', 'docker')
+    const moved = containers([
+      { service: 'app', folder: gone },
+      { service: 'db', folder: gone },
+      { service: 'mailpit', folder: gone },
+    ])
+    // A command that runs in the app container would not see this folder's files: say what to do.
+    const migrate = await strut(folder, ['migrate'], { FAKE_CONTAINERS: moved })
+    expect(migrate.code).toBe(1)
+    expect(migrate.output).toContain(
+      `made in ${resolve(root, 'gone', 'shop')}, which no longer exists`,
+    )
+    expect(migrate.output).toContain('node strut services:up')
+    expect(composeCalls(migrate.calls).some((call) => call[0] === 'exec')).toBe(false)
+    // services:up takes them back: every container recreated once, for this folder.
+    const up = await strut(folder, ['services:up'], { FAKE_CONTAINERS: moved })
+    expect(up.code, up.output).toBe(0)
+    expect(up.output).toContain('recreating them for this folder')
+    expect(up.output).not.toContain('already used by another project folder')
+    expect(composeCalls(up.calls).filter((call) => call[0] === 'up')).toEqual([
+      ['up', '-d', '--wait', '--wait-timeout', '180', '--force-recreate'],
+    ])
   })
 
   it.skipIf(process.platform !== 'win32')('compares Windows folders without case', async () => {
@@ -423,9 +452,11 @@ describe('ports are checked at services:up, dev and start', () => {
 })
 
 describe('services:destroy removes this project’s Docker data only', () => {
+  /** An anonymous volume's name: 64 hex digits. */
+  const ANONYMOUS = 'ab'.repeat(32)
   const objects = {
     FAKE_CONTAINERS: containers([{ service: 'app' }, { service: 'db', state: 'exited' }]),
-    FAKE_MOUNTS: 'shop-1a2b3c_node-modules\nshop-1a2b3c_db-data\n0a1b2c3d4e5f\n',
+    FAKE_MOUNTS: `shop-1a2b3c_node-modules\nshop-1a2b3c_db-data\n${ANONYMOUS}\n`,
     FAKE_VOLUMES: 'shop-1a2b3c_db-data\nshop-1a2b3c_meilisearch-data\n',
     FAKE_NETWORKS: 'shop-1a2b3c_default\n',
   }
@@ -437,7 +468,7 @@ describe('services:destroy removes this project’s Docker data only', () => {
     expect(result.output).toContain('This removes everything Docker holds for shop-1a2b3c')
     expect(result.output).toContain('containers: shop-app-1, shop-db-1')
     expect(result.output).toContain(
-      'volumes:    0a1b2c3d4e5f, shop-1a2b3c_db-data, shop-1a2b3c_meilisearch-data, shop-1a2b3c_node-modules',
+      `volumes:    ${ANONYMOUS}, shop-1a2b3c_db-data, shop-1a2b3c_meilisearch-data, shop-1a2b3c_node-modules`,
     )
     expect(result.output).toContain('networks:   shop-1a2b3c_default')
     expect(result.output).toContain('node strut services:destroy --yes')
@@ -454,7 +485,7 @@ describe('services:destroy removes this project’s Docker data only', () => {
       [
         'volume',
         'rm',
-        '0a1b2c3d4e5f',
+        ANONYMOUS,
         'shop-1a2b3c_db-data',
         'shop-1a2b3c_meilisearch-data',
         'shop-1a2b3c_node-modules',
@@ -466,6 +497,31 @@ describe('services:destroy removes this project’s Docker data only', () => {
       expect(call).toContain('label=com.docker.compose.project=shop-1a2b3c')
     expect(result.output).toContain("Removed shop-1a2b3c's Docker data:")
     expect(result.output).toContain('npm run setup')
+  })
+
+  it('never another project’s volume a container mounts; declared volumes without labels are found', async () => {
+    const folder = project(ENV)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      ...objects,
+      FAKE_MOUNTS: `${ANONYMOUS}\nother-9f8e7d_db-data\nshared-cache\n`,
+      FAKE_VOLUMES: '',
+      FAKE_CONFIG: JSON.stringify({
+        services: { app: {}, db: {} },
+        volumes: {
+          'db-data': { name: 'shop-1a2b3c_db-data' },
+          'node-modules': { name: 'shop-1a2b3c_node-modules' },
+          shared: { name: 'shared-cache', external: true },
+        },
+      }),
+      // node-modules was never created; db-data lost its labels; shared-cache is external.
+      FAKE_VOLUMES_ALL: 'shop-1a2b3c_db-data\nshared-cache\nother-9f8e7d_db-data\n',
+    })
+    expect(result.code, result.output).toBe(0)
+    const removed = result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')
+    expect(removed).toEqual(['volume', 'rm', ANONYMOUS, 'shop-1a2b3c_db-data'])
+    expect(result.output).not.toContain('other-9f8e7d_db-data')
+    expect(result.output).not.toContain('shared-cache')
   })
 
   it('nothing there: says so and removes nothing', async () => {
