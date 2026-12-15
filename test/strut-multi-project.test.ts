@@ -337,6 +337,48 @@ describe('the Docker name belongs to this folder', () => {
     expect(result.code, result.output).toBe(0)
   })
 
+  it('the same folder reached through a link or junction is this folder', async () => {
+    const folder = project(ENV)
+    const link = join(root, `link-${counter}`)
+    symlinkSync(folder, link, process.platform === 'win32' ? 'junction' : 'dir')
+    const result = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([{ service: 'app', folder: join(link, 'docker') }]),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(composeCalls(result.calls)).toEqual([['exec', '-T', 'app', 'node', 'strut', 'migrate']])
+  })
+
+  it('a docker listing it cannot read stops before anything runs', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['services:destroy', '--yes'], {
+      FAKE_PS_RAW: 'shop-app-1\tapp\trunning\n',
+    })
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('in a form strut.js does not read')
+    expect(result.calls.some((call) => call.includes('rm'))).toBe(false)
+  })
+
+  it('a command whose container is removed underneath says so instead of a bare exit 137', async () => {
+    const folder = project(ENV)
+    const result = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([{ service: 'app' }]),
+      FAKE_EXEC_CODE: '137',
+    })
+    expect(result.code).toBe(137)
+    expect(result.output).toContain(
+      'Stopped: the app container stopped or was removed while this ran',
+    )
+    expect(result.output).toContain('node strut services:up')
+    // Still running (the command itself was killed): no such line.
+    const alive = await strut(folder, ['migrate'], {
+      FAKE_CONTAINERS: containers([{ service: 'app' }]),
+      FAKE_EXEC_CODE: '137',
+      FAKE_STICKY: '1',
+    })
+    expect(alive.code).toBe(137)
+    expect(alive.output).not.toContain('Stopped: the app container')
+  })
+
   it('says how to fix a Docker that does not answer', async () => {
     const folder = project(ENV)
     const result = await strut(folder, ['migrate'], { FAKE_FAIL_PS: '1' })

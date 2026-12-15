@@ -240,12 +240,22 @@ function compose(rest, options = {}) {
   return result
 }
 
-/** A path as Docker labels compare on this OS (Windows paths ignore case). */
+/**
+ * Are two folders the same on this computer? Real paths when both exist (links, junctions, 8.3
+ * short names), and without case on Windows and macOS, whose file systems ignore it by default.
+ */
 function samePath(a, b) {
-  const clean = (path) => resolve(path).replace(/[\\/]+$/, '')
-  return process.platform === 'win32'
-    ? clean(a).toLowerCase() === clean(b).toLowerCase()
-    : clean(a) === clean(b)
+  let left = resolve(a)
+  let right = resolve(b)
+  try {
+    const real = [realpathSync.native(left), realpathSync.native(right)]
+    left = real[0]
+    right = real[1]
+  } catch {}
+  const clean = (path) => path.replace(/[\\/]+$/, '')
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? clean(left).toLowerCase() === clean(right).toLowerCase()
+    : clean(left) === clean(right)
 }
 
 /**
@@ -268,8 +278,9 @@ function projectContainers(project) {
     '--filter',
     `label=${PROJECT_LABEL}=${project}`,
     '--format',
+    // Each field as JSON (a folder name may hold any character; JSON escapes tabs and newlines).
     goTemplate(
-      `[[.Names]]\t[[.Label "com.docker.compose.service"]]\t[[.State]]\t[[.Label "${PROJECT_LABEL}.working_dir"]]\t[[.Ports]]`,
+      `[[json .Names]]\t[[json (.Label "com.docker.compose.service")]]\t[[json .State]]\t[[json (.Label "${PROJECT_LABEL}.working_dir")]]\t[[json .Ports]]`,
     ),
   ])
   if (result.status !== 0) {
@@ -281,7 +292,16 @@ function projectContainers(project) {
     .split(/\r?\n/)
     .filter((line) => line.trim() !== '')
     .map((line) => {
-      const [name = '', service = '', state = '', folder = '', ports = ''] = line.split('\t')
+      let fields
+      try {
+        fields = line.split('\t').map((field) => JSON.parse(field))
+      } catch {}
+      if (!Array.isArray(fields) || fields.length !== 5 || typeof fields[0] !== 'string') {
+        stop(
+          `Docker listed this project's containers in a form strut.js does not read (${line}). Update Docker Desktop, then run the command again. Nothing was run.`,
+        )
+      }
+      const [name, service, state, folder, ports] = fields.map((field) => String(field ?? ''))
       return { name, service, state, folder, ports: publishedHostPorts(ports) }
     })
 }
@@ -811,7 +831,21 @@ function execIn(service, inner, envNames = []) {
   // -T (no terminal) when our output is not a terminal, e.g. in CI or when piped.
   const tty = interactive ? [] : ['-T']
   const env = envNames.flatMap((name) => ['-e', name])
-  return compose(['exec', ...tty, ...env, service, ...inner]).status ?? 1
+  const result = compose(['exec', ...tty, ...env, service, ...inner])
+  const status = result.status ?? 1
+  // Killed (137 / 143, or a signal): when the container went away underneath (services:destroy
+  // or services:down in another terminal, Docker Desktop quit), say so instead of a bare code.
+  if (status === 137 || status === 143 || result.signal !== null) {
+    const still = projectContainers(projectName()).some(
+      (container) => container.service === service && container.state === 'running',
+    )
+    if (!still) {
+      process.stderr.write(
+        `\nStopped: the ${service} container stopped or was removed while this ran (node strut services:down or services:destroy in another terminal, or Docker Desktop quit). Start it again: node strut services:up\n`,
+      )
+    }
+  }
+  return status
 }
 
 /**

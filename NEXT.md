@@ -21,7 +21,13 @@
 - [x] 6: setEnvValues: function replacer (no `$&`), exclusive `.env.lock` ('wx', 2 s wait, a lock
   older than 30 s is cleared) around read + rename, temp file always deleted (it holds secrets) and
   a message on a failed rename, a symlinked .env written through its target.
-- [ ] 7 (realpath in samePath), 8 (ps --format json), exit-137 line.
+- [x] 7: samePath compares realpathSync.native of both sides when both exist, without case on
+  win32 and darwin (a link/junction to this folder is this folder).
+- [x] 8 (skeleton half): `docker ps` fields read as JSON (`[[json ...]]` per field, tab between);
+  an unreadable listing stops before anything runs.
+- [x] exit-137: `execIn` checks the container after a 137/143/signal and prints a "Stopped: the
+  app container stopped or was removed" line with `node strut services:up`.
+- [ ] Gate once (slot runner); real-Docker proof of the risky paths (installer side too).
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).

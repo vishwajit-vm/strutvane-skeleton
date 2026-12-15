@@ -73,7 +73,18 @@ if (args[0] === 'ps') {
       })
       .join('\\n') + '\\n'
   }
+  // Like Docker with --format "{{json .Field}}\t...": each field as JSON.
+  listing = listing
+    .split('\\n')
+    .map((line) => (line === '' ? '' : line.split('\\t').map((field) => JSON.stringify(field)).join('\\t')))
+    .join('\\n')
+  if (process.env.FAKE_PS_RAW) listing = process.env.FAKE_PS_RAW
   out(state.removed && process.env.FAKE_STICKY !== '1' ? '' : listing)
+} else if (rest[0] === 'exec' && process.env.FAKE_EXEC_CODE) {
+  // The container is killed under the command (services:destroy in another terminal).
+  state.removed = true
+  save()
+  process.exit(Number(process.env.FAKE_EXEC_CODE))
 } else if (rest[0] === 'config') {
   out(JSON.stringify(configured()))
 } else if (rest[0] === 'up') {
