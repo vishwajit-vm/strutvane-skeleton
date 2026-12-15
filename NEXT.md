@@ -34,6 +34,58 @@ touch `template/tests/**` (skeleton#16 owns that).
 - **How to verify:** `npm ci; npm run ci`; Linux: the docker run line in the D-04 note below, with
   `test/strut-multi-project.test.ts` added.
 
+# fix/test-db-half-applied: npm test never stuck on a half-migrated test database (S-01, 2026-12-14)
+
+From the Docker + MySQL installer acceptance run (hub
+`packages/_work/_acceptance/ACCEPTANCE-2026-12-14-installer.md`, S-01 / I-01). Branch off
+`origin/main` 9010c51. PR to `main`, not merged.
+
+- **Defect:** a feature-test run cut off while migrating the MySQL test database (hook timeout,
+  Ctrl+C) left it half-applied (MySQL commits each DDL on its own), and every later `npm test`
+  failed with `Duplicate column name 'current_team_id'`.
+- **Fix (`template/tests/support/test-database.ts`):** still only migrates normally (so test files
+  starting together leave each other's tables alone), but rebuilds the test database from scratch
+  (`freshMigrations` = `migrate:fresh`, test connection only) when (a) `schemaMigrationStatus`
+  reports drift (a `partial` migration, or one changed/deleted since it ran), or (b) migrating
+  fails with `migration_partial|migration_failed|migration_changed|migration_file_missing|
+  not_null_without_default` (e.g. a statement that committed but was never recorded). Never on
+  `migration_locked` or a broken migration file. One stderr line says it rebuilt. If even the
+  rebuilt database fails, the error says how to recreate it by hand (DROP/CREATE DATABASE, or
+  delete the SQLite file). Migration lock wait 110 s (below the hook's 120 s).
+- **Guards before anything can be dropped** (`template/tests/support/test-database-guard.ts`, new,
+  no framework import so the repo's own tests cover it): the old checks (empty, same as
+  `DB_DATABASE`, `DB_URL`/`DB_MIGRATION_URL`) plus: `DB_TEST_DATABASE` must be named as a test
+  database (`test`/`tests`/`testing` as a whole word of its last path part: `acme_test`,
+  `database/testing.sqlite`; the installer's and `.env.example`'s names pass), and on
+  MySQL/MariaDB/PostgreSQL the server is asked which database the connection reached
+  (`DATABASE()` / `current_database()`), which must be that test database.
+- **`tests/feature/health.test.ts`:** `beforeAll(…, 120_000)` (API-only apps get no installer
+  `vitest.config.ts`, so I-01's hookTimeout never reached them).
+- **Tests:** `test/test-database-guard.test.ts` (11, unit); `test/render.test.ts` F-25 updated
+  (one `freshMigrations` call, after the connected-database check; the 120 s hook);
+  `test/integration.test.ts` +4 (SQLite with hand-made MySQL states: a `progress` row and an
+  unrecorded migration are rebuilt and `npm test` passes; a clean database is not rebuilt; a
+  non-test name is refused and its file never created). `skeleton.json` lists the new file.
+- **Verified (2026-12-14, Windows):** `npm ci` + `npm run ci` 3x: 120 passed, 26 skipped each (21 integration
+  without tarballs + 5 POSIX-only).
+  Integration with `npm pack @strutvane/framework@0.5.4` + `@strutvane/auth@0.5.2`: 21/21.
+  By hand against MySQL 8.4 in Docker (container `sk1214-mysql`, removed): a rendered
+  mysql+auth app; `progress = 3` on `add_auth_columns_to_users_table` reproduced the exact
+  acceptance failure with the OLD helper (`Duplicate column name 'current_team_id'`, statement 4
+  of 4); the new helper rebuilt and passed 4/4; an unrecorded migration rebuilt and passed; a
+  clean run did not rebuild; the dev database was untouched; `DB_TEST_DATABASE=sk1214_copy` was
+  refused. A real kill of `vitest` mid-migration (taskkill after 3 s) left
+  `create_auth_tables` at progress 22; the next run rebuilt and passed 4/4.
+- **Not verified:** PostgreSQL and MariaDB servers; the connected-database mismatch refusal against
+  a real server (no way to make the connection reach another database from .env); macOS/Linux.
+- **Known limit:** when several feature files start together on an already half-applied MySQL test
+  database, each may decide to rebuild; a later rebuild can drop tables while another file runs
+  (that run may fail once; the database is left clean for the next).
+- **After merge:** re-vendor into create-strutvane (`npm run vendor:skeleton -- --ref <main sha>`).
+  Its fake framework `test/fixtures/packages/strutvane-framework/database.js` only has the old
+  API: it needs `schemaMigrationStatus`, `freshMigrations`, `MigrationError`, `sql` and
+  `connection.grammar.dialect` / `connection.run` for `test/e2e.test.ts`'s `npm test`.
+
 # fix/docker-acceptance-1213: strut.js in Docker mode (2026-12-14)
 
 From the Docker-mode acceptance run (hub `packages/_work/_acceptance/ACCEPTANCE-2026-12-13-docker.md`).
