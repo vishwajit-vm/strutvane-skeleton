@@ -1035,6 +1035,34 @@ function confirmVolumes() {
   if (typed === '' || typed !== name) stop('Not confirmed: nothing was deleted.')
 }
 
+/**
+ * `services:down --volumes`: stop the containers, then remove only the volumes that are this
+ * project's (the same rule as services:destroy, see projectObjects). Never `compose down -v`:
+ * that also deletes a volume the compose file names itself (`name: shared-pg`), which other
+ * projects may use.
+ */
+function downWithVolumes() {
+  confirmVolumes()
+  const project = projectName()
+  const containers = projectContainers(project)
+  ownProject(containers, 'remove')
+  // Listed while the containers exist: their anonymous volumes are only found through them.
+  const objects = projectObjects(project, containers)
+  const down = compose(['down'], { use: 'remove' })
+  if (down.status !== 0) return down.status ?? 1
+  if (objects.volumes.length > 0) {
+    const removed = docker(['volume', 'rm', ...objects.volumes])
+    if (removed.status !== 0) {
+      stop(
+        `The containers stopped, but these volumes could not be removed: ${objects.volumes.join(', ')} (docker said: ${String(removed.stderr).trim()}). Stop whatever uses them, then run: node strut services:destroy`,
+      )
+    }
+    process.stdout.write(`Removed the volumes: ${objects.volumes.join(', ')}\n`)
+  }
+  for (const line of describeKept(objects)) process.stdout.write(`${line}\n`)
+  return 0
+}
+
 /** One line typed in the terminal (this file runs synchronously, so a plain read). */
 function typedLine() {
   const buffer = Buffer.alloc(256)
@@ -1594,9 +1622,8 @@ if (dockerMode() && !inContainer) {
   if (command === 'services:destroy') process.exit(destroyServices())
   if (command === 'services:rename') process.exit(renameProject())
   if (command === 'services:down') {
-    const volumes = argv.includes('--volumes')
-    if (volumes) confirmVolumes()
-    process.exit(compose(['down', ...(volumes ? ['-v'] : [])], { use: 'remove' }).status ?? 1)
+    if (argv.includes('--volumes')) process.exit(downWithVolumes())
+    process.exit(compose(['down'], { use: 'remove' }).status ?? 1)
   }
   if (command === 'services:status') process.exit(compose(['ps']).status ?? 1)
   if (command === 'services:logs') {

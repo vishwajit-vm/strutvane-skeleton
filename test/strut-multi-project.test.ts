@@ -754,6 +754,33 @@ describe('services:destroy removes this project’s Docker data only', () => {
     expect(result.output).toContain('shop-1a2b3c_cache (external or shared in docker/compose.yaml)')
   })
 
+  it('services:down --volumes: compose down without -v, then only this project’s volumes go', async () => {
+    const folder = project(ENV)
+    writeFileSync(join(folder, 'docker', 'compose.yaml'), 'services: {}\n')
+    const result = await strut(folder, ['services:down', '--volumes', '--force'], {
+      ...objects,
+      FAKE_MOUNTS: `${ANONYMOUS}\nshared-pg\nshop-1a2b3c_db-data\n`,
+      FAKE_VOLUMES: 'shop-1a2b3c_db-data\nshared-pg\n',
+      FAKE_CONFIG: JSON.stringify({
+        services: { app: {}, db: {} },
+        volumes: { 'db-data': { name: 'shop-1a2b3c_db-data' }, pg: { name: 'shared-pg' } },
+      }),
+      FAKE_VOLUME_LABELS: JSON.stringify({
+        'shop-1a2b3c_db-data': 'shop-1a2b3c',
+        'shared-pg': 'shop-1a2b3c',
+      }),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(composeCalls(result.calls).filter((call) => call[0] === 'down')).toEqual([['down']])
+    expect(result.calls.find((call) => call[0] === 'volume' && call[1] === 'rm')).toEqual([
+      'volume',
+      'rm',
+      ANONYMOUS,
+      'shop-1a2b3c_db-data',
+    ])
+    expect(result.output).toContain('shared-pg (external or shared in docker/compose.yaml)')
+  })
+
   it('nothing there: says so and removes nothing', async () => {
     const folder = project(ENV)
     const result = await strut(folder, ['services:destroy', '--yes'], { FAKE_CONTAINERS: '' })

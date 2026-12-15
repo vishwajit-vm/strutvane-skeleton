@@ -1,5 +1,13 @@
 # fix/multi-project-docker: several projects on one computer, Docker mode (2026-12-14)
 
+## Second review (2026-12-15, session 4; order N2, N1, N3, N4, N5, N6, N7, N8, N9)
+- [x] N2: `services:down --volumes` runs `compose down` (no -v), then removes only projectObjects'
+  volumes and prints the kept ones.
+- [ ] N1 copied folder (docker-name.json with the real path; ask moved/copied), rename's printed rm.
+- [ ] N3 never adopt "gone" without --adopt-moved / a yes; real mount check; /.dockerenv etc.
+- [ ] N4 destroy when composeVolumes() is undefined; N5 generated-name marker; N6 lock nonce;
+  N7 exact realpath compare; N8 (installer) rename hint; N9 rename hardening.
+
 ## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)
 - [x] 2: `services:destroy` removes a volume only when it is this project's: labelled with this
   Docker name, or `<project>_<key>` for a declared key, or anonymous and mounted by its containers.
