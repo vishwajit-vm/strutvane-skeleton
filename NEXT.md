@@ -19,7 +19,8 @@
 - [x] N6: the lock holds `<pid> <nonce>`; a stale one is renamed aside under a unique name and
   re-checked (a fresh one is put back); the lock is deleted only while it still holds our nonce.
 - [ ]
-  N7 exact realpath compare; N8 (installer) rename hint; N9 rename hardening.
+- [x] N7: samePath resolves each side on its own; both real → exact; else no case on win32/darwin.
+- [ ] N9 rename hardening.
 
 ## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)
 - [x] 2: `services:destroy` removes a volume only when it is this project's: labelled with this

@@ -319,21 +319,26 @@ function compose(rest, options = {}) {
 }
 
 /**
- * Are two folders the same on this computer? Real paths when both exist (links, junctions, 8.3
- * short names), and without case on Windows and macOS, whose file systems ignore it by default.
+ * Are two folders the same on this computer? Each side is turned into its real path on its own
+ * (links, junctions, 8.3 short names; the real path has the case on disk). When both exist they
+ * are compared exactly; when one does not, without case on Windows and macOS, whose file systems
+ * ignore it by default.
  */
 function samePath(a, b) {
-  let left = resolve(a)
-  let right = resolve(b)
-  try {
-    const real = [realpathSync.native(left), realpathSync.native(right)]
-    left = real[0]
-    right = real[1]
-  } catch {}
   const clean = (path) => path.replace(/[\\/]+$/, '')
+  const real = (path) => {
+    try {
+      return { path: clean(realpathSync.native(path)), real: true }
+    } catch {
+      return { path: clean(resolve(path)), real: false }
+    }
+  }
+  const left = real(a)
+  const right = real(b)
+  if (left.real && right.real) return left.path === right.path
   return process.platform === 'win32' || process.platform === 'darwin'
-    ? clean(left).toLowerCase() === clean(right).toLowerCase()
-    : clean(left) === clean(right)
+    ? left.path.toLowerCase() === right.path.toLowerCase()
+    : left.path === right.path
 }
 
 /**
