@@ -24,7 +24,7 @@
   (checked with `volume inspect` before anything changes); only volumes this run created are
   removed on failure, also when writing .env fails afterwards (exit handler); anonymous volumes
   are named as not copied.
-- [ ] Re-vendor installer, gates, real-Docker proof N1/N2/N3, PR bodies.
+- [x] Gate (head 675f42c, slot runner): `npm ci` + `npm run ci` exit 0: 167 passed / 28 skipped. Real-Docker proof of N1/N2/N3 green (hub acceptance file, "Second review"). PR body updated.
 
 ## Review fixes (2026-12-15, session 3; priority order 2, 3, 1, 4, 6, 5, 7, 8 + exit-137 line)
 - [x] 2: `services:destroy` removes a volume only when it is this project's: labelled with this
