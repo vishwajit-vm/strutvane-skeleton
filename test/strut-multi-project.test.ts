@@ -138,6 +138,8 @@ function strut(folder: string, args: string[], env: Record<string, string> = {})
         FAKE_STATE: join(folder, 'fake-state.json'),
         // Docker on this computer unless a test says otherwise (the fake's context is local).
         DOCKER_HOST: '',
+        REMOTE_CONTAINERS: '',
+        CODESPACES: '',
         ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -266,8 +268,16 @@ describe('the Docker name belongs to this folder', () => {
     expect(migrate.output).toContain(`shop-app-1: made in ${resolve(root, 'gone', 'shop')}`)
     expect(migrate.output).toContain('node strut services:up')
     expect(composeCalls(migrate.calls).some((call) => call[0] === 'exec')).toBe(false)
-    // services:up takes them back: every container recreated once, for this folder.
-    const up = await strut(folder, ['services:up'], { FAKE_CONTAINERS: moved })
+    // Never taken over on its own (the folder may be on a drive that is not connected): a start
+    // without a terminal refuses, with the flag that says "moved".
+    for (const command of [['services:up'], ['dev']]) {
+      const refused = await strut(folder, command, { FAKE_CONTAINERS: moved })
+      expect(refused.code, command.join(' ')).toBe(1)
+      expect(refused.output).toContain('node strut services:up --adopt-moved')
+      expect(composeCalls(refused.calls).filter((call) => call[0] === 'up')).toEqual([])
+    }
+    // services:up --adopt-moved takes them back: every container recreated once, for this folder.
+    const up = await strut(folder, ['services:up', '--adopt-moved'], { FAKE_CONTAINERS: moved })
     expect(up.code, up.output).toBe(0)
     expect(up.output).toContain('recreating them for this folder')
     expect(up.output).not.toContain('already used by another project folder')
@@ -316,6 +326,9 @@ describe('the Docker name belongs to this folder', () => {
       [resolve(root, 'gone3', 'shop', 'docker'), { FAKE_DOCKER_ENDPOINT: 'ssh://me@build-box' }],
       [resolve(root, 'gone3', 'shop', 'docker'), { DOCKER_HOST: 'tcp://10.0.0.5:2376' }],
     ]
+    // strut.js inside a dev container or Codespaces: Docker's folders are another file system's.
+    cases.push([resolve(root, 'gone4', 'shop', 'docker'), { REMOTE_CONTAINERS: 'true' }])
+    cases.push([resolve(root, 'gone4', 'shop', 'docker'), { CODESPACES: 'true' }])
     for (const [old, extra] of cases) {
       const listing = containers([{ service: 'app', folder: old }])
       for (const command of [

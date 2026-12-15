@@ -396,7 +396,19 @@ function foreignContainers(containers) {
 }
 
 /** `--adopt-moved`: the developer says containers of an old or unreadable folder are this project's. */
-const adoptMoved = argv.includes('--adopt-moved')
+let adoptMoved = argv.includes('--adopt-moved')
+
+/**
+ * Is strut.js itself running in a container (a dev container, Codespaces, a forwarded Docker
+ * socket)? Then the folders in Docker's labels belong to another file system: never judged here.
+ */
+function insideContainer() {
+  return (
+    existsSync('/.dockerenv') ||
+    (process.env.REMOTE_CONTAINERS ?? '') !== '' ||
+    (process.env.CODESPACES ?? '') !== ''
+  )
+}
 
 let dockerLocal
 
@@ -435,6 +447,20 @@ function mountRoot(path) {
   return mount === null ? '/' : mount[0]
 }
 
+/**
+ * Is that root really there? On Windows: it exists. Elsewhere a mount point is an ordinary empty
+ * folder while nothing is mounted on it, so it must also sit on another device than its parent.
+ */
+function rootMounted(rootPath) {
+  if (pathState(rootPath) !== 'present') return false
+  if (process.platform === 'win32' || rootPath === '/') return true
+  try {
+    return statSync(rootPath).dev !== statSync(dirname(rootPath)).dev
+  } catch {
+    return false
+  }
+}
+
 /** Exists, missing, or cannot tell (no permission, the drive answers with an error). */
 function pathState(path) {
   try {
@@ -459,8 +485,8 @@ function folderState(folder) {
     process.platform === 'win32'
       ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(folder)
       : folder.startsWith('/') && !folder.includes('\\')
-  if (!native || !dockerIsLocal()) return 'unknown'
-  if (pathState(mountRoot(folder)) !== 'present') return 'unknown'
+  if (!native || insideContainer() || !dockerIsLocal()) return 'unknown'
+  if (!rootMounted(mountRoot(folder))) return 'unknown'
   const states = [pathState(folder), pathState(dirname(folder))]
   if (states.includes('present')) return 'present'
   return states.includes('unknown') ? 'unknown' : 'gone'
@@ -519,12 +545,27 @@ function ownProject(containers, use = 'read') {
     )
   }
   const moved = foreign.filter((container) => container.where === 'gone')
-  if (moved.length > 0 && use !== 'start' && !adoptMoved) {
+  // A folder that looks gone may be on a drive that is not connected: taking the containers
+  // over is never automatic. A start asks in a terminal; otherwise --adopt-moved says so.
+  if (moved.length > 0 && use === 'start' && !adoptMoved && interactive) {
+    process.stdout.write(
+      [
+        "This project's containers were made in another folder, which no longer exists:",
+        ...containerFolders(moved),
+        'If that folder is on a drive or share that is not connected, answer n.',
+        'Was this project moved here, so they are its own (y/n)? ',
+      ].join('\n'),
+    )
+    adoptMoved = typedLine().toLowerCase().startsWith('y')
+  }
+  if (moved.length > 0 && !adoptMoved) {
     stop(
       [
         `This project's containers were made in another folder, which no longer exists (the project was moved or renamed):`,
         ...containerFolders(moved),
-        'Nothing was run. Recreate them for this folder first (your database is kept): node strut services:up',
+        use === 'start'
+          ? 'Nothing was run. If the project was moved here, take them over (recreated for this folder, your database is kept): node strut services:up --adopt-moved'
+          : 'Nothing was run. Recreate them for this folder first (your database is kept): node strut services:up --adopt-moved',
       ].join('\n'),
     )
   }
@@ -541,7 +582,7 @@ function requireRunning(service) {
   if (moved.length > 0) {
     // They still mount the old folder: a command run there would not see this folder's files.
     stop(
-      `This project's containers were made in ${dirname(moved[0].folder)}, not this folder. Recreate them for this folder (your database is kept): node strut services:up`,
+      `This project's containers were made in ${dirname(moved[0].folder)}, not this folder. If the project was moved here, recreate them for this folder (your database is kept): node strut services:up --adopt-moved`,
     )
   }
   const running = containers.some(

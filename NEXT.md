@@ -10,7 +10,10 @@
   moved/copied in a terminal, else refused until `--adopt-moved` (then the record follows).
   `sharedNameReason` replaces the shape test: deletes need the typed name unless the name was
   generated for this very folder. Rename no longer prints `docker volume rm` for the old volumes.
-- [ ] N3 never adopt "gone" without --adopt-moved / a yes; real mount check; /.dockerenv etc.
+- [x] N3: "gone" containers are never taken over without `--adopt-moved` or a "y" in a terminal
+  (services:up / dev / start included); a POSIX mount root counts only when it is on another
+  device than its parent; `/.dockerenv`, REMOTE_CONTAINERS or CODESPACES → every folder unknown.
+  (A Linux test run inside a container sees /.dockerenv: the folder tests expect "unknown" there.)
 - [ ] N4 destroy when composeVolumes() is undefined; N5 generated-name marker; N6 lock nonce;
   N7 exact realpath compare; N8 (installer) rename hint; N9 rename hardening.
 
