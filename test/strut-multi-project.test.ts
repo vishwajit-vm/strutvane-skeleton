@@ -575,7 +575,9 @@ describe('ports are checked at services:up, dev and start', () => {
     expect(later.code, later.output).toBe(0)
     expect(readFileSync(join(folder, '.env'), 'utf8')).not.toContain(`FORWARD_DB_PORT=${taken}\n`)
     expect(existsSync(lock)).toBe(false)
-    expect(readdirSync(folder).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    expect(
+      readdirSync(folder).filter((name) => name.endsWith('.tmp') || name.endsWith('.stale')),
+    ).toEqual([])
   })
 
   it('a symlinked .env stays a link: the file it points to is updated', async (context) => {

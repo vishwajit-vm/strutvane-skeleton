@@ -30,6 +30,7 @@ import { randomBytes } from 'node:crypto'
 import {
   closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -675,22 +676,42 @@ function setEnvValues(changes) {
     file = realpathSync(file)
   } catch {}
   const lock = `${file}.lock`
+  // What this run writes into the lock: only a lock holding exactly this is ours to delete.
+  const mine = `${process.pid} ${randomBytes(8).toString('hex')}\n`
+  const lockAge = (path) => {
+    try {
+      return Date.now() - statSync(path).mtimeMs
+    } catch {
+      return 0
+    }
+  }
   let handle
   for (let attempt = 0; handle === undefined; attempt += 1) {
     try {
       handle = openSync(lock, 'wx', 0o600)
+      writeFileSync(handle, mine)
     } catch (error) {
       if (error?.code !== 'EEXIST') {
         stop(
           `.env could not be locked for writing (${error?.message ?? error}). Nothing was changed.`,
         )
       }
-      let age = 0
-      try {
-        age = Date.now() - statSync(lock).mtimeMs
-      } catch {}
-      if (age > ENV_LOCK_STALE_MS) rmSync(lock, { force: true })
-      else if (attempt >= 40) {
+      if (lockAge(lock) > ENV_LOCK_STALE_MS) {
+        // Left by a killed run. Moved aside under a name of our own first, then checked again:
+        // between the age check and the move another run may have cleared it and locked anew.
+        const aside = `${lock}.${process.pid}.${randomBytes(4).toString('hex')}.stale`
+        try {
+          renameSync(lock, aside)
+          if (lockAge(aside) > ENV_LOCK_STALE_MS) rmSync(aside, { force: true })
+          else {
+            // A fresh lock of another run: put it back (only if nobody locked since) and wait.
+            try {
+              linkSync(aside, lock)
+            } catch {}
+            rmSync(aside, { force: true })
+          }
+        } catch {}
+      } else if (attempt >= 40) {
         stop(
           `.env is being changed by another strut.js run right now (${lock}). Run the command again; if no other one is running, delete that file first.`,
         )
@@ -714,7 +735,10 @@ function setEnvValues(changes) {
   } finally {
     rmSync(temporary, { force: true })
     closeSync(handle)
-    rmSync(lock, { force: true })
+    // Only our own lock: a run that cleared it as stale (we took over 30 s) may hold it now.
+    try {
+      if (readFileSync(lock, 'utf8') === mine) rmSync(lock, { force: true })
+    } catch {}
   }
   if (failure !== undefined) {
     stop(
