@@ -18,7 +18,10 @@
 - [x] 5 (skeleton half): COMPOSE_PROJECT_NAME must match `^[a-z0-9][a-z0-9-]*$` (stop with the
   fix; `services:rename` accepts any, to move away from one). The suggested name is random now
   (`newProjectName`), folderHash is gone; the refusal says the database stays with the other folder.
-- [ ] 6 (setEnvValues), 7 (realpath in samePath), 8 (ps --format json), exit-137 line.
+- [x] 6: setEnvValues: function replacer (no `$&`), exclusive `.env.lock` ('wx', 2 s wait, a lock
+  older than 30 s is cleared) around read + rename, temp file always deleted (it holds secrets) and
+  a message on a failed rename, a symlinked .env written through its target.
+- [ ] 7 (realpath in samePath), 8 (ps --format json), exit-137 line.
 
 create-strutvane issue #20. Branch off `origin/main` 9010c51. PR to `main`, not merged. Does not
 touch `template/tests/**` (skeleton#16 owns that).

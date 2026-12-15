@@ -17,10 +17,14 @@ import { spawn } from 'node:child_process'
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer, type Server } from 'node:net'
@@ -464,6 +468,63 @@ describe('ports are checked at services:up, dev and start', () => {
     expect(moved).toBeGreaterThan(taken)
     expect(env).toContain(`APP_URL=http://localhost:${moved}\n`)
     expect(result.output).toContain(`saved as APP_PORT=${moved}, APP_URL=http://localhost:${moved}`)
+  })
+
+  it('values are written as they are: no $& or $1 expansion', async () => {
+    const taken = await holdPort()
+    const folder = project(`${ENV}APP_URL=http://localhost:${taken}/a$&b$1\nAPP_PORT=${taken}\n`)
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ app: 'APP_PORT' }),
+    })
+    expect(result.code, result.output).toBe(0)
+    const env = readFileSync(join(folder, '.env'), 'utf8')
+    const moved = Number(/APP_PORT=(\d+)/.exec(env)?.[1])
+    expect(env).toContain(`APP_URL=http://localhost:${moved}/a$&b$1\n`)
+  })
+
+  it('another node strut writing .env: waits for its lock, then says what to do; a stale lock is cleared', async () => {
+    const taken = await holdPort()
+    const folder = project(`${ENV}FORWARD_DB_PORT=${taken}\n`)
+    const lock = join(folder, '.env.lock')
+    writeFileSync(lock, '')
+    const before = readFileSync(join(folder, '.env'), 'utf8')
+    const busy = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+    })
+    expect(busy.code).toBe(1)
+    expect(busy.output).toContain('.env is being changed by another node strut right now')
+    expect(busy.output).not.toMatch(/up -d/)
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(before)
+    expect(existsSync(lock)).toBe(true) // someone else's: never removed while fresh
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(lock, old, old)
+    const later = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+    })
+    expect(later.code, later.output).toBe(0)
+    expect(readFileSync(join(folder, '.env'), 'utf8')).not.toContain(`FORWARD_DB_PORT=${taken}\n`)
+    expect(existsSync(lock)).toBe(false)
+    expect(readdirSync(folder).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('a symlinked .env stays a link: the file it points to is updated', async (context) => {
+    const taken = await holdPort()
+    const folder = project('')
+    const shared = join(folder, '..', 'shared.env')
+    writeFileSync(shared, `${ENV}FORWARD_DB_PORT=${taken}\n`)
+    rmSync(join(folder, '.env'))
+    try {
+      symlinkSync(shared, join(folder, '.env'), 'file')
+    } catch {
+      context.skip() // Windows without the right to make links
+    }
+    const result = await strut(folder, ['services:up'], {
+      FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(lstatSync(join(folder, '.env')).isSymbolicLink()).toBe(true)
+    expect(readFileSync(shared, 'utf8')).not.toContain(`FORWARD_DB_PORT=${taken}\n`)
+    expect(readFileSync(shared, 'utf8')).toMatch(/FORWARD_DB_PORT=\d+\n/)
   })
 
   it('a missing key is added (Mailpit falls back to 8025 in the compose file)', async () => {

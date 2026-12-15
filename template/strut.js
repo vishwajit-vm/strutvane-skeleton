@@ -28,11 +28,14 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -515,21 +518,75 @@ async function nextFreePort(from, avoid) {
   return undefined
 }
 
+/** How long a .env lock may be held before it counts as left by a killed run. */
+const ENV_LOCK_STALE_MS = 30_000
+
 /**
  * Set keys in .env in place (other lines, comments and line endings kept), through a temporary
  * file and a rename, so an interrupted write never leaves half a .env.
+ * - Two `node strut` runs (two terminals moving ports) never overwrite each other's change: the
+ *   read and the rename happen under an exclusive lock file (`.env.lock`, made with 'wx').
+ * - A symlinked .env stays a link: the file it points to is written.
+ * - Values are written as they are (no `$&` / `$1` expansion).
+ * - When the rename fails (Windows: an editor or antivirus holds .env), the temporary copy, which
+ *   holds the secrets, is deleted, and the message says what to do.
  */
 function setEnvValues(changes) {
-  const file = join(root, '.env')
-  let text = readFileSync(file, 'utf8')
-  for (const [key, value] of Object.entries(changes)) {
-    const line = new RegExp(`^${key}=.*$`, 'm')
-    if (line.test(text)) text = text.replace(line, `${key}=${value}`)
-    else text = `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${key}=${value}\n`
+  let file = join(root, '.env')
+  try {
+    file = realpathSync(file)
+  } catch {}
+  const lock = `${file}.lock`
+  let handle
+  for (let attempt = 0; handle === undefined; attempt += 1) {
+    try {
+      handle = openSync(lock, 'wx', 0o600)
+    } catch (error) {
+      if (error?.code !== 'EEXIST') {
+        stop(
+          `.env could not be locked for writing (${error?.message ?? error}). Nothing was changed.`,
+        )
+      }
+      let age = 0
+      try {
+        age = Date.now() - statSync(lock).mtimeMs
+      } catch {}
+      if (age > ENV_LOCK_STALE_MS) rmSync(lock, { force: true })
+      else if (attempt >= 40) {
+        stop(
+          `.env is being changed by another node strut right now (${lock}). Run the command again; if no other node strut is running, delete that file first.`,
+        )
+      } else pause(50)
+    }
   }
   const temporary = `${file}.${process.pid}.tmp`
-  writeFileSync(temporary, text, { mode: 0o600 })
-  renameSync(temporary, file)
+  let failure
+  try {
+    let text = readFileSync(file, 'utf8')
+    for (const [key, value] of Object.entries(changes)) {
+      const line = new RegExp(`^${key}=.*$`, 'm')
+      const replacement = `${key}=${value}`
+      if (line.test(text)) text = text.replace(line, () => replacement)
+      else text = `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${replacement}\n`
+    }
+    writeFileSync(temporary, text, { mode: 0o600 })
+    renameSync(temporary, file)
+  } catch (error) {
+    failure = error
+  } finally {
+    rmSync(temporary, { force: true })
+    closeSync(handle)
+    rmSync(lock, { force: true })
+  }
+  if (failure !== undefined) {
+    stop(
+      `.env could not be updated (${failure?.code ?? failure?.message ?? failure}): another program (an editor, an antivirus) may hold it. Close it and run the command again. Not saved: ${Object.entries(
+        changes,
+      )
+        .map(([key, value]) => `${key}=${value}`)
+        .join(', ')}`,
+    )
+  }
 }
 
 /**
