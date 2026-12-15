@@ -524,7 +524,7 @@ describe('ports are checked at services:up, dev and start', () => {
     expect(env).toContain(`APP_URL=http://localhost:${moved}/a$&b$1\n`)
   })
 
-  it('another node strut writing .env: waits for its lock, then says what to do; a stale lock is cleared', async () => {
+  it('another strut.js run writing .env: waits for its lock, then says what to do; a stale lock is cleared', async () => {
     const taken = await holdPort()
     const folder = project(`${ENV}FORWARD_DB_PORT=${taken}\n`)
     const lock = join(folder, '.env.lock')
@@ -534,7 +534,7 @@ describe('ports are checked at services:up, dev and start', () => {
       FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
     })
     expect(busy.code).toBe(1)
-    expect(busy.output).toContain('.env is being changed by another node strut right now')
+    expect(busy.output).toContain('.env is being changed by another strut.js run right now')
     expect(busy.output).not.toMatch(/up -d/)
     expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(before)
     expect(existsSync(lock)).toBe(true) // someone else's: never removed while fresh
