@@ -1,5 +1,27 @@
 # fix/multi-project-docker: several projects on one computer, Docker mode (2026-12-14)
 
+## Third review, last items (2026-12-19, session 5; template/strut.js)
+- [x] M1 (1293a82): `checkCopied` judges `record.folder` with `hostFolderState` (folderState's
+  rules without the Docker-is-local part: native path shape, the drive/share/mount really there
+  via rootMounted, insideContainer → unknown). `unknown` is refused without asking unless
+  `--adopt-moved`; `present` is refused as before. The moved/copy question says a disconnected
+  drive or share means "c". Adoption (m or `--adopt-moved`) writes `generated: false`, so
+  destroy / `down --volumes` from this folder still need the name typed.
+- [x] L1 (2f1413d): a record whose folder is not a path of this system, or that git tracks
+  (`git ls-files --error-unmatch`), stops with "the file is machine-local" and
+  `git rm --cached .strutvane/local/docker-name.json` (only when tracked), not the moved/copy text.
+  A record whose folder still exists is refused as a copy first.
+- [x] L2 (2f1413d): `nameRecord()` requires `isAbsolute(record.folder)`; otherwise the record
+  counts as missing (rewritten at the first start with generated: false).
+- [x] L3 (67c7689): stale-lock restore: `restoreEnvLock` drops the moved copy only on EEXIST;
+  any other link error keeps it and retries (20 × 50 ms), then stops naming the copy. The test
+  loads a preload (NODE_OPTIONS --import, `syncBuiltinESMExports`) that simulates the race and
+  failing links; it fails on the old code (the other run's lock was deleted and .env written).
+- Not tested automatically: the new sentence in the interactive m/c question (no TTY in tests).
+- [x] Gate (head 67c7689, slot runner, once): `npm run ci` exit 0: 172 passed / 28 skipped
+  (10 files, 1 skipped). Not re-proved with real Docker. PR #18 body updated. Not merged.
+- Next: the coordinator's 3× gate; after merge, the installer re-vendors from skeleton `main`.
+
 ## Second review (2026-12-15, session 4; order N2, N1, N3, N4, N5, N6, N7, N8, N9)
 - [x] N2: `services:down --volumes` runs `compose down` (no -v), then removes only projectObjects'
   volumes and prints the kept ones.
@@ -18,7 +40,6 @@
   volumes are removed; other labelled volumes are kept ("maybe shared").
 - [x] N6: the lock holds `<pid> <nonce>`; a stale one is renamed aside under a unique name and
   re-checked (a fresh one is put back); the lock is deleted only while it still holds our nonce.
-- [ ]
 - [x] N7: samePath resolves each side on its own; both real → exact; else no case on win32/darwin.
 - [x] N9: rename refuses while any of its containers runs; refuses when a target volume exists
   (checked with `volume inspect` before anything changes); only volumes this run created are
