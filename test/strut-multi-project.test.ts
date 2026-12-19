@@ -106,6 +106,12 @@ function record(folder: string, name: string, at = folder, generated = true): vo
   )
 }
 
+/** Write a name record as it is, for folders that do not exist or records of another system. */
+function rawRecord(folder: string, content: Record<string, unknown>): void {
+  mkdirSync(join(folder, '.strutvane', 'local'), { recursive: true })
+  writeFileSync(join(folder, '.strutvane', 'local', 'docker-name.json'), JSON.stringify(content))
+}
+
 interface Run {
   readonly code: number
   readonly output: string
@@ -1061,11 +1067,52 @@ describe('a copied project folder never uses the original’s data', () => {
     const saved = JSON.parse(
       readFileSync(join(copy, '.strutvane', 'local', 'docker-name.json'), 'utf8'),
     )
+    // Taken over, not generated here: deletes from this folder still need the name typed.
     expect(saved).toEqual({
       name: 'shop-1a2b3c',
       folder: realpathSync.native(copy),
-      generated: true,
+      generated: false,
     })
+    for (const command of [
+      ['services:destroy', '--yes'],
+      ['services:down', '--volumes', '--force'],
+    ]) {
+      const result = await strut(copy, command, objects)
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('taken over from a moved folder')
+      expect(result.output).toContain('--yes and --force are not enough')
+      expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
+    }
+  })
+
+  it('an original folder this computer cannot check is refused without asking, until --adopt-moved', async () => {
+    // A drive or mount that is not connected looks like a missing folder; so does every folder
+    // when strut.js runs inside a dev container or Codespaces.
+    const unplugged =
+      process.platform === 'win32'
+        ? `${[...'QRSTUVWXYZ'].find((letter) => !existsSync(`${letter}:\\`)) ?? 'Q'}:\\apps\\shop`
+        : '/Volumes/mp1219-unplugged/shop'
+    const gone = join(root, 'gone-original-2', 'shop')
+    const cases: [string, Record<string, string>][] = [
+      [unplugged, {}],
+      [gone, { REMOTE_CONTAINERS: 'true' }],
+      [gone, { CODESPACES: 'true' }],
+    ]
+    for (const [old, extra] of cases) {
+      const copy = project(ENV, 'shop-v2', false)
+      rawRecord(copy, { name: 'shop-1a2b3c', folder: old, generated: true })
+      const refused = await strut(copy, ['services:up'], { ...objects, ...extra })
+      expect(refused.code, old).toBe(1)
+      expect(refused.output).toContain('a folder this computer cannot check')
+      expect(refused.output).toContain('node strut services:up --adopt-moved')
+      expect(refused.output).toContain('node strut services:rename')
+      expect(composeCalls(refused.calls).filter((call) => call[0] === 'up')).toEqual([])
+      const moved = await strut(copy, ['services:up', '--adopt-moved'], { ...objects, ...extra })
+      expect(moved.code, moved.output).toBe(0)
+      expect(
+        JSON.parse(readFileSync(join(copy, '.strutvane', 'local', 'docker-name.json'), 'utf8')),
+      ).toEqual({ name: 'shop-1a2b3c', folder: realpathSync.native(copy), generated: false })
+    }
   })
 
   it('destroy and down --volumes in a copy need the name typed (--yes and --force are not enough)', async () => {

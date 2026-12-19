@@ -182,7 +182,7 @@ function writeNameRecord(name, generated) {
 function sharedNameReason(project) {
   const record = nameRecord()
   if (record === undefined || record.name !== project || record.generated !== true) {
-    return 'was not made for this project by create-strutvane or services:rename (it may be typed by hand, or from an older installer), so another project folder may use it too'
+    return 'was not made for this project by create-strutvane or services:rename (it may be typed by hand, from an older installer, or taken over from a moved folder), so another project folder may use it too'
   }
   if (!samePath(record.folder, root)) {
     return `was made for ${record.folder}, not this folder: this may be a copy of that project, which uses the same data`
@@ -195,8 +195,11 @@ function sharedNameReason(project) {
  * is that project moved, or a copy of it (`cp -r shop shop-v2` copies .env, so the copy would
  * open, migrate and later delete the original's database). Moved: the record follows (asked in a
  * terminal, or `--adopt-moved`). Copied, or the original folder still exists: refused, with the
- * fix (`services:rename` copies the data to a name of its own). Without a record (a project from
- * an older installer), this folder is recorded now, so later copies are noticed.
+ * fix (`services:rename` copies the data to a name of its own). A folder this computer cannot
+ * check (a drive that is not connected) is refused unless `--adopt-moved`, never asked. A move
+ * taken over is recorded with generated: false, so deletes from here still need the name typed.
+ * Without a record (a project from an older installer), this folder is recorded now, so later
+ * copies are noticed.
  */
 function checkCopied(project) {
   const record = nameRecord()
@@ -209,7 +212,10 @@ function checkCopied(project) {
     `If this is a copy, give it its own name first: node strut services:rename   (copies the data to a name of its own; the original keeps its own)`,
     'or set a new COMPOSE_PROJECT_NAME in .env and run: npm run setup   (an empty database)',
   ]
-  if (pathState(record.folder) !== 'gone') {
+  // Judged like a container's folder (folderState), except that Docker's own place does not
+  // matter here: the record is a path of this computer, written by this computer.
+  const where = hostFolderState(record.folder)
+  if (where === 'present') {
     stop(
       [
         `The Docker name "${project}" belongs to the project in ${record.folder}, which still exists: this folder is a copy of it. Nothing was started, so its data is untouched.`,
@@ -217,10 +223,22 @@ function checkCopied(project) {
       ].join('\n'),
     )
   }
+  if (where === 'unknown' && !adoptMoved) {
+    // A drive or share that is not connected looks like a missing folder: never a reason to take
+    // the name over, and never asked, like a container folder this computer cannot check.
+    stop(
+      [
+        `The Docker name "${project}" was set up for ${record.folder}, a folder this computer cannot check (a drive or share that is not connected, or strut.js running inside a container). Nothing was started.`,
+        'If that folder is connected again, this folder is a copy of it: give it its own name (below).',
+        'If the project was moved here: node strut services:up --adopt-moved',
+        ...copyFix,
+      ].join('\n'),
+    )
+  }
   let moved = adoptMoved
   if (!moved && interactive) {
     process.stdout.write(
-      `This project was set up in ${record.folder}, which no longer exists. Was it moved here (m), or is this a copy (c)? `,
+      `This project was set up in ${record.folder}, which no longer exists. The drive or share it was on may just be disconnected: answer c (copy) if so. Was it moved here (m), or is this a copy (c)? `,
     )
     moved = typedLine().toLowerCase().startsWith('m')
   }
@@ -233,7 +251,9 @@ function checkCopied(project) {
       ].join('\n'),
     )
   }
-  writeNameRecord(project, record.generated === true)
+  // Taken over, not generated here: what was told (a move) cannot be proved, so later deletes
+  // from this folder (services:destroy, services:down --volumes) still need the name typed.
+  writeNameRecord(project, false)
 }
 
 /**
@@ -487,13 +507,27 @@ function pathState(path) {
  * It checks the project folder itself, not docker/compose.yaml (`git clean -fdX` deletes that).
  */
 function folderState(folder) {
-  const native =
-    process.platform === 'win32'
-      ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(folder)
-      : folder.startsWith('/') && !folder.includes('\\')
-  if (!native || insideContainer() || !dockerIsLocal()) return 'unknown'
+  if (!nativePath(folder) || insideContainer() || !dockerIsLocal()) return 'unknown'
+  return hostFolderState(folder, [folder, dirname(folder)])
+}
+
+/** A full path in this computer's own form: a drive or share on Windows, `/...` elsewhere. */
+function nativePath(path) {
+  return process.platform === 'win32'
+    ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(path)
+    : path.startsWith('/') && !path.includes('\\')
+}
+
+/**
+ * A folder of this computer: 'present', 'gone' (its drive, share or mount is there, the folder is
+ * not) or 'unknown' (another system's path form, strut.js inside a container, a root that is not
+ * connected or mounted, or a check that errors). `paths` are the paths whose existence counts as
+ * the folder's (folderState also counts the parent of a container's docker/ folder).
+ */
+function hostFolderState(folder, paths = [folder]) {
+  if (!nativePath(folder) || insideContainer()) return 'unknown'
   if (!rootMounted(mountRoot(folder))) return 'unknown'
-  const states = [pathState(folder), pathState(dirname(folder))]
+  const states = paths.map(pathState)
   if (states.includes('present')) return 'present'
   return states.includes('unknown') ? 'unknown' : 'gone'
 }
