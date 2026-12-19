@@ -1259,14 +1259,14 @@ function setup() {
 }
 
 /**
- * Run `create-strutvane@<version> --resume` from npm, with this project's npm guards intact.
+ * Run the recorded create-strutvane version with `--resume`, with this project's npm guards intact.
  *
- * Why not just `npm exec --package=create-strutvane@<version>`: `.npmrc` holds new releases back
+ * Why not just `npm exec --package=create-strutvane@${version}`: `.npmrc` holds new releases back
  * a day (`min-release-age=1`) and exempts our own packages by name, but `npm exec` (npm 11.19)
  * checks the package it runs against the age rule WITHOUT the exemptions. So for a day after
  * every installer release a teammate's `npm run setup` stopped with "No matching version found
- * for create-strutvane@x.y.z with a date before …" (acceptance B-23), and the only way past it was
- * switching the guard off for everything.
+ * for create-strutvane@${version} with a date before …" (acceptance B-23), and the only way past
+ * it was switching the guard off for everything.
  *
  * Instead: `npm pack` (which does honour `min-release-age-exclude`) downloads exactly the
  * recorded version into a private temp folder, and `npm exec` runs that tarball. A tarball is not
