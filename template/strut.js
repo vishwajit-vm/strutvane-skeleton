@@ -737,6 +737,35 @@ async function nextFreePort(from, avoid) {
 const ENV_LOCK_STALE_MS = 30_000
 
 /**
+ * Put another run's fresh .env lock, moved aside as if it were stale, back in place. A hard link
+ * keeps the file, its age and its nonce, and fails with EEXIST when a third run has locked since:
+ * then the moved copy is dropped (its owner deletes only a lock holding its own nonce, so the new
+ * lock stays). Any other failure (a file held for a moment, a share refusing links) keeps the
+ * copy and tries again for a while; the lock of a run that may still be writing is never deleted.
+ * If it never works, nothing is changed and the message names the copy.
+ */
+function restoreEnvLock(aside, lock) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      linkSync(aside, lock)
+      rmSync(aside, { force: true }) // the second name of the same file: the lock stays
+      return
+    } catch (error) {
+      if (error?.code === 'EEXIST') {
+        rmSync(aside, { force: true })
+        return
+      }
+      if (attempt >= 20) {
+        stop(
+          `Another strut.js run's .env lock was moved aside to ${aside} and could not be put back (${error?.code ?? error?.message ?? error}). Nothing was changed. Wait until no other strut.js run is changing .env, then delete ${aside} and run the command again.`,
+        )
+      }
+      pause(50)
+    }
+  }
+}
+
+/**
  * Set keys in .env in place (other lines, comments and line endings kept), through a temporary
  * file and a rename, so an interrupted write never leaves half a .env.
  * - Two strut.js runs (two terminals moving ports) never overwrite each other's change: the
@@ -776,17 +805,16 @@ function setEnvValues(changes) {
         // Left by a killed run. Moved aside under a name of our own first, then checked again:
         // between the age check and the move another run may have cleared it and locked anew.
         const aside = `${lock}.${process.pid}.${randomBytes(4).toString('hex')}.stale`
+        let movedAside = false
         try {
           renameSync(lock, aside)
-          if (lockAge(aside) > ENV_LOCK_STALE_MS) rmSync(aside, { force: true })
-          else {
-            // A fresh lock of another run: put it back (only if nobody locked since) and wait.
-            try {
-              linkSync(aside, lock)
-            } catch {}
-            rmSync(aside, { force: true })
-          }
+          movedAside = true
         } catch {}
+        if (movedAside) {
+          if (lockAge(aside) > ENV_LOCK_STALE_MS) rmSync(aside, { force: true })
+          // A fresh lock of another run: put it back, then wait for that run.
+          else restoreEnvLock(aside, lock)
+        }
       } else if (attempt >= 40) {
         stop(
           `.env is being changed by another strut.js run right now (${lock}). Run the command again; if no other one is running, delete that file first.`,

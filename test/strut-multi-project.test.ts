@@ -31,6 +31,7 @@ import {
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { FAKE_DOCKER } from './fake-docker.ts'
 import { TEMPLATE } from './helpers.ts'
@@ -584,6 +585,66 @@ describe('ports are checked at services:up, dev and start', () => {
     expect(
       readdirSync(folder).filter((name) => name.endsWith('.tmp') || name.endsWith('.stale')),
     ).toEqual([])
+  })
+
+  it('a fresh lock moved aside as stale is put back, never deleted, even when the link back fails', async () => {
+    // Loaded into strut.js (NODE_OPTIONS --import): between the age check and the move aside,
+    // another run clears the stale lock and locks anew; putting it back fails FAKE_LINK_FAILURES
+    // times with EPERM (a share refusing links, a file held for a moment).
+    const preload = join(root, 'lock-race.mjs')
+    writeFileSync(
+      preload,
+      [
+        "import fs from 'node:fs'",
+        "import { syncBuiltinESMExports } from 'node:module'",
+        'const rename = fs.renameSync',
+        'const link = fs.linkSync',
+        "let failures = Number(process.env.FAKE_LINK_FAILURES ?? '0')",
+        'fs.renameSync = (from, to) => {',
+        "  if (String(from).endsWith('.env.lock') && String(to).endsWith('.stale')) fs.writeFileSync(from, 'other-run\\n')",
+        '  return rename(from, to)',
+        '}',
+        'fs.linkSync = (from, to) => {',
+        "  if (String(to).endsWith('.env.lock') && failures > 0) {",
+        '    failures -= 1',
+        "    throw Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' })",
+        '  }',
+        '  return link(from, to)',
+        '}',
+        'syncBuiltinESMExports()',
+        '',
+      ].join('\n'),
+    )
+    const run = async (failures: string) => {
+      const taken = await holdPort()
+      const folder = project(`${ENV}FORWARD_DB_PORT=${taken}\n`)
+      const lock = join(folder, '.env.lock')
+      writeFileSync(lock, 'killed-run\n')
+      const old = new Date(Date.now() - 60_000)
+      utimesSync(lock, old, old)
+      const before = readFileSync(join(folder, '.env'), 'utf8')
+      const result = await strut(folder, ['services:up'], {
+        FAKE_PORTS: JSON.stringify({ db: 'FORWARD_DB_PORT' }),
+        FAKE_LINK_FAILURES: failures,
+        NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      })
+      expect(result.code).toBe(1)
+      expect(readFileSync(join(folder, '.env'), 'utf8')).toBe(before)
+      expect(result.output).not.toMatch(/up -d/)
+      const aside = readdirSync(folder).filter((name) => name.endsWith('.stale'))
+      return { folder, lock, result, aside }
+    }
+    // The link back keeps failing: the other run's lock is kept aside and named; nothing changed.
+    const kept = await run('1000')
+    expect(kept.result.output).toContain('could not be put back (EPERM)')
+    expect(kept.aside).toHaveLength(1)
+    expect(kept.result.output).toContain(kept.aside[0])
+    expect(readFileSync(join(kept.folder, kept.aside[0] ?? ''), 'utf8')).toBe('other-run\n')
+    // It works on a later try: the lock is back with the other run's nonce, and this run waits.
+    const back = await run('2')
+    expect(back.result.output).toContain('.env is being changed by another strut.js run right now')
+    expect(back.aside).toEqual([])
+    expect(readFileSync(back.lock, 'utf8')).toBe('other-run\n')
   })
 
   it('a symlinked .env stays a link: the file it points to is updated', async (context) => {
