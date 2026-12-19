@@ -13,7 +13,7 @@
  *   and asks first (`--yes` for scripts).
  * - Docker's "What's next" hints are off for every docker call.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   copyFileSync,
   existsSync,
@@ -1128,6 +1128,56 @@ describe('a copied project folder never uses the original’s data', () => {
       expect(result.output).toContain('this may be a copy of that project')
       expect(result.calls.some((call) => call.includes('rm') || call.includes('down'))).toBe(false)
     }
+  })
+
+  it('a record git tracks is machine-local: says to remove it from git instead of asking moved or copied', async () => {
+    const copy = project(ENV, 'shop-v2', false)
+    rawRecord(copy, {
+      name: 'shop-1a2b3c',
+      folder: join(root, 'other-computer', 'shop'),
+      generated: true,
+    })
+    const git = (gitArgs: string[]) =>
+      spawnSync('git', gitArgs, { cwd: copy, encoding: 'utf8', windowsHide: true })
+    expect(git(['init', '-q']).status).toBe(0)
+    expect(git(['add', '-f', '.strutvane/local/docker-name.json']).status).toBe(0)
+    for (const command of [['services:up'], ['services:up', '--adopt-moved']]) {
+      const result = await strut(copy, command, objects)
+      expect(result.code, command.join(' ')).toBe(1)
+      expect(result.output).toContain('git tracks that file')
+      expect(result.output).toContain('The file is machine-local')
+      expect(result.output).toContain('git rm --cached .strutvane/local/docker-name.json')
+      expect(result.output).not.toContain('which no longer exists')
+      expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toEqual([])
+    }
+  })
+
+  it.skipIf(process.platform !== 'win32')(
+    'a record with a path of another system is machine-local too',
+    async () => {
+      const copy = project(ENV, 'shop-v2', false)
+      // WSL's form of C:\apps\shop: absolute for Node on Windows, but not a path Windows opens.
+      rawRecord(copy, { name: 'shop-1a2b3c', folder: '/mnt/c/apps/shop', generated: true })
+      const result = await strut(copy, ['services:up', '--adopt-moved'], objects)
+      expect(result.code).toBe(1)
+      expect(result.output).toContain('a path of another system')
+      expect(result.output).toContain('The file is machine-local')
+      expect(result.output).not.toContain('git rm --cached')
+      expect(composeCalls(result.calls).filter((call) => call[0] === 'up')).toEqual([])
+    },
+  )
+
+  it('a record whose folder is not a full path counts as missing: rewritten for this folder, not generated', async () => {
+    const folder = project(ENV, 'shop', false)
+    rawRecord(folder, { name: 'shop-1a2b3c', folder: join('apps', 'shop'), generated: true })
+    const destroy = await strut(folder, ['services:destroy', '--yes'], objects)
+    expect(destroy.code).toBe(1)
+    expect(destroy.output).toContain('--yes and --force are not enough')
+    const result = await strut(folder, ['services:up'], objects)
+    expect(result.code, result.output).toBe(0)
+    expect(
+      JSON.parse(readFileSync(join(folder, '.strutvane', 'local', 'docker-name.json'), 'utf8')),
+    ).toEqual({ name: 'shop-1a2b3c', folder: realpathSync.native(folder), generated: false })
   })
 
   it('a project without a record (older installer) is recorded at its first start', async () => {

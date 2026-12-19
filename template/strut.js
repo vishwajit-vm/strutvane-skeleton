@@ -159,10 +159,30 @@ function projectName() {
  */
 const NAME_RECORD = join(root, '.strutvane', 'local', 'docker-name.json')
 
-/** The record, or undefined when there is none (or it cannot be read). */
+/**
+ * The record, or undefined when there is none, it cannot be read, or its folder is not a full
+ * path here (a relative one judges nothing; it is rewritten for this folder with generated: false).
+ */
 function nameRecord() {
   const record = readJson('.strutvane/local/docker-name.json')
-  return typeof record?.name === 'string' && typeof record?.folder === 'string' ? record : undefined
+  return typeof record?.name === 'string' &&
+    typeof record?.folder === 'string' &&
+    isAbsolute(record.folder)
+    ? record
+    : undefined
+}
+
+/**
+ * Does git track the name record? It is this computer's state (.strutvane/local/ is git-ignored);
+ * committed, every clone would carry a folder of the computer it was made on.
+ */
+function nameRecordInGit() {
+  const result = spawnSync(
+    'git',
+    ['ls-files', '--error-unmatch', '--', '.strutvane/local/docker-name.json'],
+    { cwd: root, stdio: 'ignore', windowsHide: true, timeout: 10_000 },
+  )
+  return result.status === 0
 }
 
 /** Record that this folder uses `name` (see NAME_RECORD). */
@@ -219,6 +239,23 @@ function checkCopied(project) {
     stop(
       [
         `The Docker name "${project}" belongs to the project in ${record.folder}, which still exists: this folder is a copy of it. Nothing was started, so its data is untouched.`,
+        ...copyFix,
+      ].join('\n'),
+    )
+  }
+  const inGit = nameRecordInGit()
+  if (inGit || !nativePath(record.folder)) {
+    // Written on another computer or system (or committed and cloned): it says nothing about this
+    // one, so neither "moved" nor "copied" applies.
+    stop(
+      [
+        `.strutvane/local/docker-name.json says the Docker name "${project}" was set up in ${record.folder}, ${inGit ? 'and git tracks that file' : 'a path of another system'}. The file is machine-local: it must not be committed or copied between computers. Nothing was started.`,
+        ...(inGit
+          ? [
+              'Remove it from git (your copy stays): git rm --cached .strutvane/local/docker-name.json   then commit.',
+            ]
+          : []),
+        'Then delete that file and run the command again: this folder is recorded as its own (deletes still need the name typed).',
         ...copyFix,
       ].join('\n'),
     )
