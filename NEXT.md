@@ -32,6 +32,21 @@ with `pacote.manifest(spec, flatOptions)`: the `before` date from `min-release-a
   vendored copy in create-strutvane is unaffected).
 - Gate once (Windows, slot runner): exit 0, 177 passed / 28 skipped (12 files, 1 skipped).
 
+## Security review follow-up (2026-12-20, low finding, test-only)
+`test/strut-setup.test.ts` now locks in that setup weakens no `.npmrc` guard for the installer it
+fetches:
+- the fake npm records its `npm_config_*` variables; neither call (pack, exec) gets one for
+  min-release-age, before, ignore-scripts, allow-git or strict-allow-scripts (the test drops the
+  ones `npm run ci` itself passes down, so any it sees came from strut.js);
+- neither call's args hold `--min-release-age`, `--before`, `--ignore-scripts`, `--allow-git`,
+  `--strict-allow-scripts` (also `--x=…` and `--no-x`);
+- `template/.npmrc` keeps exactly the three exclude entries (@strutvane/*, strutvane,
+  create-strutvane), and min-release-age=1, ignore-scripts=true, strict-allow-scripts=true,
+  allow-git=none each exactly once (a later duplicate would override).
+- Mutation check: 13 mutations (env on pack, env on exec ×2, flags on pack/exec ×3, `.npmrc`
+  age 0 / extra exclude / exclude removed / strict off / allow-git all / ignore-scripts off /
+  later override) each fail exactly 1 test; restored afterwards.
+
 ## Next
 - Coordinator: gate 3×, PR review, merge; then create-strutvane re-vendors from skeleton `main`
   (create-strutvane `fix/acceptance-flags` vendors this branch's commit until then).

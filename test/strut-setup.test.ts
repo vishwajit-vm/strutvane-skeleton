@@ -28,13 +28,18 @@ import { TEMPLATE } from './helpers.ts'
 /**
  * The fake npm. `pack <spec> --pack-destination <dir>` writes `<name>-<version>.tgz` there (or
  * fails when FAKE_PACK_FAIL is set); `exec` records whether the `--package` tarball exists at
- * that moment and exits with FAKE_EXEC_CODE.
+ * that moment and exits with FAKE_EXEC_CODE. Every call also records the `npm_config_*` variables
+ * it was given, so a test can prove strut.js switches no guard off through the environment.
  */
 const FAKE_NPM = `
 const { appendFileSync, existsSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const args = process.argv.slice(2)
-const record = (entry) => appendFileSync(process.env.FAKE_LOG, JSON.stringify(entry) + '\\n')
+const npmConfig = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => /^npm_config_/i.test(key)),
+)
+const record = (entry) =>
+  appendFileSync(process.env.FAKE_LOG, JSON.stringify({ ...entry, npmConfig }) + '\\n')
 if (args[0] === 'pack') {
   record({ args })
   if (process.env.FAKE_PACK_FAIL) { process.stderr.write('npm error code E404\\n'); process.exit(1) }
@@ -51,6 +56,28 @@ if (args[0] === 'exec') {
 record({ args })
 process.exit(9)
 `
+
+/**
+ * The `.npmrc` supply-chain guards strut.js must never switch off for the installer it fetches,
+ * neither by a flag nor by an `npm_config_*` variable (npm reads both, and both win over
+ * `.npmrc`). `--before` is how npm applies `min-release-age` underneath.
+ */
+const GUARDS = ['min-release-age', 'before', 'ignore-scripts', 'allow-git', 'strict-allow-scripts']
+
+/** `npm_config_min_release_age`, `npm_config_min-release-age`, any case: npm accepts them all. */
+const GUARD_VARIABLE = new RegExp(
+  `^npm_config_(${GUARDS.map((guard) => guard.replaceAll('-', '[-_]')).join('|')})$`,
+  'i',
+)
+
+/** A flag that sets a guard: `--before x`, `--before=x`, `--no-ignore-scripts`. */
+const isGuardFlag = (arg: string): boolean =>
+  GUARDS.some(
+    (guard) =>
+      arg === `--${guard}` || arg.startsWith(`--${guard}=`) || arg.startsWith(`--no-${guard}`),
+  )
+
+type Call = { args: string[]; tarballExists?: boolean; npmConfig: Record<string, string> }
 
 let root = ''
 let app = ''
@@ -90,8 +117,12 @@ function setup(manifest: unknown, env: Record<string, string> = {}) {
     ...env,
   }
   const overridden = new Set(Object.keys(ours).map((key) => key.toLowerCase()))
+  // Under `npm run ci`, npm passes this repo's own guards on as npm_config_* variables: drop them,
+  // so any guard variable the fake npm sees was set by strut.js itself.
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !overridden.has(key.toLowerCase())),
+    Object.entries(process.env).filter(
+      ([key]) => !overridden.has(key.toLowerCase()) && !GUARD_VARIABLE.test(key),
+    ),
   )
   const result = spawnSync(process.execPath, ['strut.js', 'setup'], {
     cwd: app,
@@ -101,7 +132,7 @@ function setup(manifest: unknown, env: Record<string, string> = {}) {
   const calls = readFileSync(log, 'utf8')
     .split('\n')
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as { args: string[]; tarballExists?: boolean })
+    .map((line) => JSON.parse(line) as Call)
   return { code: result.status ?? -1, output: `${result.stdout}${result.stderr}`, calls }
 }
 
@@ -122,6 +153,54 @@ describe('npm run setup in a fresh clone (B-23)', () => {
     expect(exec?.args.slice(-3)).toEqual(['create-strutvane', '--resume', app])
     // The private temp folder is gone afterwards.
     expect(readdirSync(temp)).toEqual([])
+  })
+
+  it('switches no supply-chain guard off: no guard flag and no npm_config_* guard variable', () => {
+    const result = setup({ createdWith: 'create-strutvane 0.5.4' })
+    expect(result.calls.map((call) => call.args[0])).toEqual(['pack', 'exec'])
+    for (const call of result.calls) {
+      expect(call.args.filter(isGuardFlag), call.args[0]).toEqual([])
+      expect(Object.keys(call.npmConfig).filter((key) => GUARD_VARIABLE.test(key))).toEqual([])
+    }
+  })
+
+  it('the guard checks themselves catch every way of switching a guard off', () => {
+    for (const flag of [
+      '--min-release-age=0',
+      '--before',
+      '--no-ignore-scripts',
+      '--allow-git=all',
+    ])
+      expect(isGuardFlag(flag), flag).toBe(true)
+    expect(isGuardFlag('--strict-allow-scripts=false')).toBe(true)
+    expect(isGuardFlag('--pack-destination')).toBe(false)
+    for (const key of ['npm_config_min_release_age', 'NPM_CONFIG_BEFORE', 'npm_config_allow-git'])
+      expect(GUARD_VARIABLE.test(key), key).toBe(true)
+    // The exemptions list is not a guard switch.
+    expect(GUARD_VARIABLE.test('npm_config_min_release_age_exclude')).toBe(false)
+  })
+
+  it("the app's .npmrc keeps the guards, and exempts only our own three package names", () => {
+    const settings = readFileSync(join(TEMPLATE, '.npmrc'), 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#') && !line.startsWith(';'))
+    const valuesOf = (key: string) =>
+      settings
+        .filter((line) => line.split('=')[0]?.trim() === key)
+        .map((line) => line.slice(line.indexOf('=') + 1).trim())
+    // Each exactly once: a later line with the same key would override the first.
+    expect(valuesOf('min-release-age')).toEqual(['1'])
+    expect(valuesOf('ignore-scripts')).toEqual(['true'])
+    expect(valuesOf('strict-allow-scripts')).toEqual(['true'])
+    expect(valuesOf('allow-git')).toEqual(['none'])
+    expect(valuesOf('min-release-age-exclude[]')).toEqual([
+      '@strutvane/*',
+      'strutvane',
+      'create-strutvane',
+    ])
+    // Nothing else may loosen the age rule.
+    expect(valuesOf('before')).toEqual([])
   })
 
   it("passes the installer's exit code back and still cleans up", () => {
