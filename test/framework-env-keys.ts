@@ -122,6 +122,22 @@ export const FRAMEWORK_DIRECT_KEYS: readonly string[] = [
 ]
 
 /**
+ * `APP_REQUIRE_HTTPS`, new in framework 0.5.7: when on, `node strut start` refuses to open the port
+ * in production while `APP_URL` is not https (0.5.x only logs that; 0.6 refuses by default).
+ * Unset, empty or false/0/no/off is off; any other value is on (fails closed). `.env.example`
+ * documents it COMMENTED OUT right below `TRUST_PROXY`, so an app keeps 0.5.x's behaviour until it
+ * opts in, with create-strutvane 0.5.5's wording (its `src/templates/env.ts`), which skips the key
+ * when the skeleton already has it. Source: framework 6e21c65 (the npm `gitHead` of the PUBLISHED
+ * `@strutvane/framework` 0.5.7, 2026-12-20), `src/security/boot-guards.ts` `requiresHttps`, read
+ * 2026-12-20.
+ */
+export const REQUIRE_HTTPS_KEY = 'APP_REQUIRE_HTTPS'
+
+/** The comment line above the commented-out key, exactly as create-strutvane 0.5.5 writes it. */
+export const REQUIRE_HTTPS_COMMENT =
+  '# When set, production refuses to start with an APP_URL that is not https (framework 0.5.7+; 0.6 makes that the default).'
+
+/**
  * Read by the framework but never written to `.env` on purpose: process settings, and
  * `STRUT_ENV_KEY`, the key of `node strut env:encrypt` / `env:decrypt`, which must never sit in
  * a file next to what it protects.
