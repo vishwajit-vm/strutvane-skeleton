@@ -25,6 +25,13 @@ with `pacote.manifest(spec, flatOptions)`: the `before` date from `min-release-a
   - `min-release-age=100000`: new → refused at `@clack/prompts@1.9.0` (third-party guard kept).
   - no `strutvane-setup-*` folders left in the temp folder.
 
+## macOS CI fix (2026-12-20)
+- PR #19's first CI run failed on macOS only: `strut-setup.test.ts` compared the `--resume`
+  folder with a `/var/...` temp path while `strut.js` passes `process.cwd()` (`/private/var/...`).
+  The test now uses the real path of its temp folder (test-only; `template/` unchanged, so the
+  vendored copy in create-strutvane is unaffected).
+- Gate once (Windows, slot runner): exit 0, 177 passed / 28 skipped (12 files, 1 skipped).
+
 ## Next
 - Coordinator: gate 3×, PR review, merge; then create-strutvane re-vendors from skeleton `main`
   (create-strutvane `fix/acceptance-flags` vendors this branch's commit until then).

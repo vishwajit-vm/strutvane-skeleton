@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -58,7 +59,9 @@ let log = ''
 let npm = ''
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'sk-setup-'))
+  // The real path: macOS's temp folder is a symlink (/var → /private/var), and strut.js names the
+  // project by process.cwd(), which is always resolved.
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'sk-setup-')))
   app = join(root, 'my app') // a space, as in many Windows user folders
   temp = join(root, 'tmp')
   mkdirSync(app)
