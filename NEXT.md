@@ -29,6 +29,14 @@ Branch off `origin/main` 6e60400 (after PR #19, `npm run setup` right after an i
     template/package.json matches skeleton.json; a new test pins framework ^0.5.7 / auth ^0.5.4.
   - Mutation check: with main's `bootstrap/app.ts` and `.env.example` the two new tests fail
     (2 failed), and pass with this branch's files.
+- `test/integration.test.ts`: `STRUT_FRAMEWORK_TARBALL` / `STRUT_AUTH_TARBALL` are resolved to
+  absolute paths. The README's relative `.work/packs/...` example was accepted by `existsSync` (repo
+  cwd) and then failed in `npm install` inside the rendered app (ENOENT); test-only.
+
+## Results (agent-reported, Windows, slot runner, 2026-12-20)
+- `npm ci && npm run ci`: exit 0, 183 passed / 28 skipped (12 files, 1 skipped: integration).
+- Integration against the PUBLISHED framework 0.5.7 + auth 0.5.4 (`npm pack` into `.work/packs`):
+  21/21 passed (rendered app type-checks, migrates, seeds, tests, boots; sign-in; teams).
 
 ## Next
 - Coordinator: gate 3x, review, merge. Then create-strutvane re-vendors from skeleton `main`
