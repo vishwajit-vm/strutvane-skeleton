@@ -63,6 +63,7 @@ describe('skeleton.json', () => {
       '@strutvane/framework',
       '@strutvane/auth',
       '@strutvane/ui',
+      '@strutvane/design-strata',
       '@strutvane/design-crisp',
       '@strutvane/design-vivid',
     ]
@@ -191,7 +192,7 @@ describe('validateManifest refuses broken manifests', () => {
         const pkg = raw['packageJson'] as Record<string, Record<string, unknown>[]>
         pkg['dependencies']?.push({ name: 'react', value: '1.0.0' })
       }),
-    ).toContain('packageJson.dependencies[13]: react is listed twice')
+    ).toContain('packageJson.dependencies[14]: react is listed twice')
   })
 
   it('an installer-only file with an unsafe path, with the invalid_manifest code', () => {
@@ -218,7 +219,7 @@ describe('answers', () => {
     expect(resolveAnswers(manifest)).toMatchObject({
       name: 'my-app',
       ui: 'admin',
-      design: 'crisp',
+      design: 'strata',
       auth: 'email',
       database: 'mysql',
       docker: 'false',
