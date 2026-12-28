@@ -11,6 +11,8 @@ import {
   QUERY_CANCEL_DEFAULTS,
   QUEUE_KEYS,
   REDIS_KEYS,
+  REQUIRE_HTTPS_COMMENT,
+  REQUIRE_HTTPS_KEY,
   SERVER_LIMIT_DEFAULTS,
 } from './framework-env-keys.ts'
 import { everyRendering, manifest, ROOT, templateText, walk } from './helpers.ts'
@@ -155,6 +157,25 @@ describe('.env.example', () => {
         expect(set.get(key), key).toBe('')
       expect(set.get('DB_MIGRATION_LOCK_TIMEOUT')).toBe('10s')
       expect(set.get('DB_MIGRATION_REPLAY_TIMEOUT')).toBe('10s')
+    }
+  })
+
+  it('framework 0.5.7: documents APP_REQUIRE_HTTPS once, commented out, right below TRUST_PROXY, with the installer wording', () => {
+    for (const { answers, files } of everyRendering()) {
+      const text = exampleOf(files)
+      const lines = text.split('\n')
+      const where = `(database=${answers['database']}, docker=${answers['docker']})`
+      const at = lines.indexOf(`# ${REQUIRE_HTTPS_KEY}=true`)
+      expect(at, `# ${REQUIRE_HTTPS_KEY}=true ${where}`).toBeGreaterThan(1)
+      // create-strutvane 0.5.5 skips a key the skeleton already mentions, so the two must agree
+      // word for word or the app's .env.example says it in two ways.
+      expect(lines[at - 1], where).toBe(REQUIRE_HTTPS_COMMENT)
+      expect(lines[at - 2], where).toMatch(/^TRUST_PROXY=\d+$/)
+      // Opt-in only: 0.5.x keeps starting (and logs an error) until the app sets it.
+      const { set, documented } = parseExample(text)
+      expect(set.has(REQUIRE_HTTPS_KEY), where).toBe(false)
+      expect(documented.has(REQUIRE_HTTPS_KEY), where).toBe(true)
+      expect(text.match(new RegExp(`\\b${REQUIRE_HTTPS_KEY}=`, 'g')), where).toHaveLength(1)
     }
   })
 

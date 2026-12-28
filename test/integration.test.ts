@@ -28,7 +28,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createServer } from 'node:net'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolveAnswers } from '../src/manifest.ts'
@@ -86,8 +86,11 @@ function expectOk(result: SpawnSyncReturns<string>, what: string): string {
 
 /** Find (or make) the framework tarball, or say why there is none. */
 function frameworkTarball(): { readonly path: string } | { readonly reason: string } {
-  const given = process.env['STRUT_FRAMEWORK_TARBALL']
-  if (given !== undefined && given !== '')
+  const value = process.env['STRUT_FRAMEWORK_TARBALL']
+  // Absolute: npm installs it from inside the rendered app, where a relative path (the README's
+  // `.work/packs/...`) names nothing.
+  const given = value === undefined || value === '' ? undefined : resolve(value)
+  if (given !== undefined)
     return existsSync(given)
       ? { path: given }
       : { reason: `STRUT_FRAMEWORK_TARBALL=${given} does not exist` }
@@ -470,10 +473,12 @@ describe.skipIf(!('path' in source))(title, { timeout: 300_000 }, () => {
  * policy, `install:auth` copies the migrations, and `POST /api/auth/sign-in` signs in.
  */
 const AUTH_APP = join(WORK, 'it-auth-app')
-const authTarball = process.env['STRUT_AUTH_TARBALL']
+const authValue = process.env['STRUT_AUTH_TARBALL']
+// Absolute, like STRUT_FRAMEWORK_TARBALL: npm resolves it from inside the rendered app.
+const authTarball = authValue === undefined || authValue === '' ? undefined : resolve(authValue)
 const authSource: { readonly path: string } | { readonly reason: string } = !('path' in source)
   ? source
-  : authTarball === undefined || authTarball === ''
+  : authTarball === undefined
     ? { reason: 'STRUT_AUTH_TARBALL is not set (an npm pack of @strutvane/auth)' }
     : existsSync(authTarball)
       ? { path: authTarball }

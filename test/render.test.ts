@@ -243,6 +243,37 @@ describe('answer-dependent files', () => {
     }
   })
 
+  it('#20 (B-18): the apiPrefix comment names VITE_API_URL only with a UI, @strutvane/auth only with sign-in', () => {
+    // The comment block right above withRouting, as one line of text.
+    const comment = (files: readonly RenderedFile[]): string => {
+      const lines = fileOf(files, 'bootstrap/app.ts').split('\n')
+      const at = lines.findIndex((line) => line.includes('.withRouting('))
+      const start = lines.slice(0, at).findLastIndex((line) => !line.trimStart().startsWith('//'))
+      return lines
+        .slice(start + 1, at)
+        .map((line) => line.trim().replace(/^\/\/ ?/, ''))
+        .join(' ')
+    }
+    for (const { answers, files } of everyRendering()) {
+      const where = `ui=${answers['ui']} auth=${answers['auth']}`
+      const text = comment(files)
+      // Every app: where the API is and the two places to change together.
+      expect(text, where).toContain('The API lives under /api, like Laravel.')
+      expect(text, where).toContain('change it here and in config/api.ts, together.')
+      expect(text.includes('VITE_API_URL'), where).toBe(answers['ui'] !== 'none')
+      expect(text.includes('@strutvane/auth'), where).toBe(answers['auth'] !== 'none')
+      expect(fileOf(files, 'bootstrap/app.ts'), where).not.toContain('@strut:')
+    }
+    // An API-only app (the issue's case) has no Vite and no UI files at all.
+    const apiOnly = render({ ui: 'none' })
+    expect(comment(apiOnly)).not.toMatch(/VITE|\bUI\b/)
+    expect(apiOnly.some((file) => file.path === 'vite.config.ts')).toBe(false)
+    // The default (full) app still says how the UI follows a new prefix.
+    expect(comment(render())).toContain(
+      'The UI calls /api while VITE_API_URL is unset: set VITE_API_URL in .env to the new path too.',
+    )
+  })
+
   it('SKEL-3: every app gets LF line endings (.gitattributes)', () => {
     for (const { files } of everyRendering())
       expect(fileOf(files, '.gitattributes')).toContain('* text=auto eol=lf')

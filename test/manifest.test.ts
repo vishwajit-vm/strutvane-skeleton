@@ -56,7 +56,9 @@ describe('skeleton.json', () => {
     // The core train (framework, auth, ui, the designs) releases together, and a 0.x minor is a
     // new line: auth, ui and the designs of another line refuse to install or run next to this
     // framework (peer ranges, `strutvane.compat`). Before 0.4 the designs still said
-    // ^0.2.0-next.0 here, which no 0.3 release satisfied.
+    // ^0.2.0-next.0 here, which no 0.3 release satisfied. Inside the line each package has the
+    // floor of its own newest release (they move at their own pace, like create-strutvane's
+    // CORE_RANGES), so only the line is shared, never a floor that one of them never published.
     const train = [
       '@strutvane/framework',
       '@strutvane/auth',
@@ -64,15 +66,30 @@ describe('skeleton.json', () => {
       '@strutvane/design-crisp',
       '@strutvane/design-vivid',
     ]
+    const line = /^\^0\.(\d+)\.\d+$/.exec(manifest.framework)?.[1]
+    expect(line, `skeleton.json framework ${manifest.framework}`).toBeDefined()
     const rules = manifest.packageJson.dependencies.filter((rule) => train.includes(rule.name))
     expect(rules.map((rule) => rule.name).sort()).toEqual([...train].sort())
-    for (const rule of rules) expect(rule.value, rule.name).toBe(manifest.framework)
+    for (const rule of rules)
+      expect(rule.value, rule.name).toMatch(new RegExp(`^\\^0\\.${line}\\.\\d+$`))
     const template = JSON.parse(readFileSync(join(TEMPLATE, 'package.json'), 'utf8')) as {
       readonly dependencies: Readonly<Record<string, string>>
     }
     for (const [name, range] of Object.entries(template.dependencies))
       if (train.includes(name))
-        expect(range, `template/package.json ${name}`).toBe(manifest.framework)
+        expect(range, `template/package.json ${name}`).toBe(
+          rules.find((rule) => rule.name === name)?.value,
+        )
+  })
+
+  it('starts new apps on framework 0.5.7 and auth 0.5.4, the newest on npm (checked 2026-12-20)', () => {
+    // framework 0.5.7 has APP_REQUIRE_HTTPS, which .env.example documents; auth 0.5.4 matches
+    // create-strutvane 0.5.5 (its src/version.ts), so a re-vendored skeleton asks for the same.
+    const range = (name: string) =>
+      manifest.packageJson.dependencies.find((rule) => rule.name === name)?.value
+    expect(manifest.framework).toBe('^0.5.7')
+    expect(range('@strutvane/framework')).toBe('^0.5.7')
+    expect(range('@strutvane/auth')).toBe('^0.5.4')
   })
 
   it('has only UTF-8 text files with LF line endings (no binary, no CRLF)', () => {
