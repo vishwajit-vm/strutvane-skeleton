@@ -14,6 +14,10 @@ Branch off `origin/main` fd1c2e2. PR to `main`, not merged. Private package: no 
   the old pin. `npmCli()` moved to test/helpers.ts (shared with the integration test).
 - **Why nothing caught it:** the manifest tests only compare core-train ranges with each other, and
   the integration suite installs a given framework tarball, never what npm resolves for a new app.
+- **skeleton#26 (A-17):** `config/logging.ts` gave the single/daily channels `path: storage/logs/strutvane.log`; the
+  framework reads `path` as the folder and `name` as the base name, so logs went to
+  `storage/logs/strutvane.log/strutvane-<day>.log`. Now `path` (folder) + `name: 'strutvane'`.
+  `test/logging-config.test.ts` runs the file with the defaults (proved red before the fix).
 - **Next:** re-vendor into create-strutvane (its own driver ranges in src/version.ts must match).
 - **Verify:** `npm ci && npm run ci` (needs the npm registry).
 
