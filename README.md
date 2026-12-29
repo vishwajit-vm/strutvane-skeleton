@@ -68,6 +68,8 @@ npm ci
 npm run ci        # biome check, tsc --noEmit, vitest run
 ```
 
+`test/peer-ranges.test.ts` asks the npm registry (`npm view`) for the peer ranges of the newest `@strutvane/*` releases the template installs, and fails when a template dependency does not satisfy one (acceptance 2026-12-29 A-01: framework 0.5.9 raised its `mysql2` peer while the template pinned an older driver). It needs the registry and fails, never skips, without it.
+
 The integration test (`test/integration.test.ts`) installs the real framework into a rendered app, then type-checks, migrates, seeds, runs the app's own tests and boots it. It needs a framework tarball: `STRUT_FRAMEWORK_TARBALL=<path>`, or `npm pack` of a sibling `../framework` checkout (the hub's local layout, with `dist/` built). The sign-in suite also needs `STRUT_AUTH_TARBALL=<path>`. Without them the suites are skipped, and their titles say why. Before a merge, run it against the **published** versions the template depends on:
 
 ```bash

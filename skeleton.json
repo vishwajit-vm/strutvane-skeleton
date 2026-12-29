@@ -305,8 +305,8 @@
       },
       { "name": "react", "value": "19.3.1", "when": { "ui": { "not": ["none"] } } },
       { "name": "react-dom", "value": "19.3.1", "when": { "ui": { "not": ["none"] } } },
-      { "name": "mysql2", "value": "3.24.6", "when": { "database": { "is": ["mysql"] } } },
-      { "name": "pg", "value": "8.23.1", "when": { "database": { "is": ["postgres"] } } }
+      { "name": "mysql2", "value": "^3.27.0", "when": { "database": { "is": ["mysql"] } } },
+      { "name": "pg", "value": "^8.23.1", "when": { "database": { "is": ["postgres"] } } }
     ],
     "devDependencies": [
       { "name": "@types/node", "value": "24.19.2" },
