@@ -122,20 +122,22 @@ export const FRAMEWORK_DIRECT_KEYS: readonly string[] = [
 ]
 
 /**
- * `APP_REQUIRE_HTTPS`, new in framework 0.5.7: when on, `node strut start` refuses to open the port
- * in production while `APP_URL` is not https (0.5.x only logs that; 0.6 refuses by default).
- * Unset, empty or false/0/no/off is off; any other value is on (fails closed). `.env.example`
- * documents it COMMENTED OUT right below `TRUST_PROXY`, so an app keeps 0.5.x's behaviour until it
- * opts in, with create-strutvane 0.5.5's wording (its `src/templates/env.ts`), which skips the key
- * when the skeleton already has it. Source: framework 6e21c65 (the npm `gitHead` of the PUBLISHED
- * `@strutvane/framework` 0.5.7, 2026-12-20), `src/security/boot-guards.ts` `requiresHttps`, read
- * 2026-12-20.
+ * `APP_REQUIRE_HTTPS`, new in framework 0.5.7. On 0.5.x it is opt-in: `true` makes `node strut
+ * start` refuse to open the port in production while `APP_URL` is not https (otherwise 0.5.7 only
+ * logs an error). From framework 0.6 (framework#61, PR framework#81) the refusal is the default
+ * (`app_url_not_https`) and `false`/`0`/`no`/`off` is the opt-out, meant only for a proxy that
+ * rewrites the scheme and makes the cookies Secure itself; any other value, a typo included,
+ * keeps the check on. `.env.example` documents the opt-out COMMENTED OUT right below
+ * `TRUST_PROXY`, so a new app gets the safe default on both lines. create-strutvane skips a key
+ * the skeleton already mentions, set or commented (its `src/templates/env.ts` `mentionsKey`), so
+ * the skeleton's wording is the one apps get. Sources: framework 6e21c65 (npm `gitHead` of the
+ * published 0.5.7, 2026-12-20) and framework PR #81 head 9075479 (`docs/upgrading.md`
+ * "0.5 → 0.6", `cli.hint.app_url_not_https`), read 2026-12-29.
  */
 export const REQUIRE_HTTPS_KEY = 'APP_REQUIRE_HTTPS'
 
-/** The comment line above the commented-out key, exactly as create-strutvane 0.5.5 writes it. */
-export const REQUIRE_HTTPS_COMMENT =
-  '# When set, production refuses to start with an APP_URL that is not https (framework 0.5.7+; 0.6 makes that the default).'
+/** The commented-out opt-out line `.env.example` shows (0.6 semantics: `false` turns the check off). */
+export const REQUIRE_HTTPS_EXAMPLE_LINE = `# ${REQUIRE_HTTPS_KEY}=false`
 
 /**
  * Read by the framework but never written to `.env` on purpose: process settings, and
