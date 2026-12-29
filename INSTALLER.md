@@ -44,7 +44,7 @@ The reference is `src/render.ts`. For each run:
    |---|---|
    | `name` | `options.name` |
    | `ui` | `options.ui ?? 'none'` (`admin`, `blank`, `none` = API only) |
-   | `design` | `options.design ?? 'crisp'` |
+   | `design` | `options.design ?? 'strata'` |
    | `auth` | `options.auth` |
    | `teams` | `String(options.teams)` |
    | `database` | `options.database` |
