@@ -3,6 +3,9 @@
 // `routes` below, and your brand colour, font and radius go in theme.css.
 //
 // The design is the one named in config/ui.ts; `node strut design:use <name>` updates both.
+// The design's own fonts (self-hosted, no CDN). Remove this line to use fonts of your own from theme.css.
+// `node strut design:use` rewrites it with the design import (framework 0.6.1 or later).
+import '{{DESIGN_PACKAGE}}/fonts.css'
 import * as designs from '{{DESIGN_PACKAGE}}'
 import { type RouteDefinition, StrutvaneApp } from '@strutvane/ui/react'
 import { StrictMode } from 'react'
