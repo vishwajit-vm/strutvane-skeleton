@@ -102,6 +102,8 @@ describe('answer-dependent files', () => {
       "import * as designs from '@strutvane/design-vivid'",
     )
     expect(fileOf(files, 'resources/ui/main.tsx')).toContain("const design = designs['vivid']")
+    // The design's fonts load with it, so the look is the designed one (not the fallback faces).
+    expect(fileOf(files, 'resources/ui/main.tsx')).toContain("import '@strutvane/design-vivid/fonts.css'")
   })
 
   it('a full app gets Strata, the official design, when no design is chosen', () => {
