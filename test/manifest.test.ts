@@ -83,14 +83,15 @@ describe('skeleton.json', () => {
         )
   })
 
-  it('starts new apps on framework 0.5.7 and auth 0.5.4, the newest on npm (checked 2026-12-20)', () => {
-    // framework 0.5.7 has APP_REQUIRE_HTTPS, which .env.example documents; auth 0.5.4 matches
-    // create-strutvane 0.5.5 (its src/version.ts), so a re-vendored skeleton asks for the same.
+  it('starts new apps on the 0.6 core train: framework, auth and ui 0.6', () => {
+    // The same ranges as create-strutvane's src/version.ts (CORE_RANGES), so a re-vendored
+    // skeleton asks for the same. The designs stay on their 0.5 line (their patches accept ui 0.6).
     const range = (name: string) =>
       manifest.packageJson.dependencies.find((rule) => rule.name === name)?.value
-    expect(manifest.framework).toBe('^0.5.7')
-    expect(range('@strutvane/framework')).toBe('^0.5.7')
-    expect(range('@strutvane/auth')).toBe('^0.5.4')
+    expect(manifest.framework).toBe('^0.6.0')
+    expect(range('@strutvane/framework')).toBe('^0.6.0')
+    expect(range('@strutvane/auth')).toBe('^0.6.0')
+    expect(range('@strutvane/ui')).toBe('^0.6.0')
   })
 
   it('has only UTF-8 text files with LF line endings (no binary, no CRLF)', () => {

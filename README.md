@@ -8,7 +8,7 @@
 |---|---|
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
-| Framework | `@strutvane/framework` `^0.5.7`, with `@strutvane/auth` (`^0.5.4`), `@strutvane/ui` and the designs (`@strutvane/design-strata`, the default, plus `@strutvane/design-crisp` and `@strutvane/design-vivid`) on the same 0.5 line |
+| Framework | `@strutvane/framework` `^0.6.0`, with `@strutvane/auth` and `@strutvane/ui` (`^0.6.0`, the 0.6 core train) and the designs (`@strutvane/design-strata`, the default, plus `@strutvane/design-crisp` and `@strutvane/design-vivid`) on their 0.5 line, whose patches accept ui 0.6 |
 | License | MIT |
 
 ## What is in here
