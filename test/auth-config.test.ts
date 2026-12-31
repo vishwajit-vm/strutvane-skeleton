@@ -75,6 +75,19 @@ describe('config/auth.ts (Recommended answers)', () => {
     expect(tenancyConfig.enabled).toBe(false)
   })
 
+  it('config/tenancy.ts uses bare keys, the form add-on installers read as text (#29)', () => {
+    // The installer's tenancyConfig generator must write this same form (INSTALLER.md §2): the
+    // add-ons released before framework 0.6 match `enabled: true` with a bare key only, after
+    // removing comments. The JSON form ("enabled": true) made them build non-tenant tables.
+    const text = templateText('config/tenancy.ts')
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1')
+    expect(code).toMatch(/^ {2}enabled: false,$/m)
+    expect(code).toMatch(/^ {2}column: 'tenant_id',$/m)
+    expect(text).not.toMatch(/["'`](enabled|column|resolver)["'`]\s*:/)
+    // What the installer writes for teams: yes is the same text with enabled: true.
+    expect(code.replace('enabled: false', 'enabled: true')).toMatch(/\benabled\s*:\s*true\b/)
+  })
+
   it('gives every role an explicit scope (a missing one would silently mean platform)', () => {
     for (const [name, role] of Object.entries(roles))
       expect(['global', 'tenant'], `roles.${name}.scope`).toContain(role.scope)
