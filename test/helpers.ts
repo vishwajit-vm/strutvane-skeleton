@@ -1,6 +1,6 @@
 /** Shared paths and small helpers for the skeleton's tests. */
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { type Answers, loadManifest, type Manifest, resolveAnswers } from '../src/manifest.ts'
 import { type RenderedFile, renderSkeleton } from '../src/render.ts'
 
@@ -67,4 +67,16 @@ export function everyRendering(): { readonly answers: Answers; readonly files: R
     files: renderSkeleton({ root: ROOT, manifest, answers, read: cachedRead }),
   }))
   return renderings
+}
+
+/** npm's JS entry next to this node (never npm.cmd: no cmd.exe parsing our arguments). */
+export function npmCli(): string {
+  const home = dirname(process.execPath)
+  const candidates = [
+    join(home, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(home, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ]
+  const found = candidates.find((candidate) => existsSync(candidate))
+  if (found === undefined) throw new Error(`npm-cli.js was not found next to ${process.execPath}`)
+  return found
 }

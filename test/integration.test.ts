@@ -33,7 +33,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolveAnswers } from '../src/manifest.ts'
 import { renderSkeleton } from '../src/render.ts'
-import { manifest, ROOT, TEMPLATE } from './helpers.ts'
+import { manifest, npmCli, ROOT, TEMPLATE } from './helpers.ts'
 
 const WORK = join(ROOT, '.work')
 const APP = join(WORK, 'it-app')
@@ -128,18 +128,6 @@ function frameworkTarball(): { readonly path: string } | { readonly reason: stri
     if (packed.status !== 0) return { reason: `npm pack of ../framework failed: ${packed.stderr}` }
   }
   return { path: tarball }
-}
-
-/** npm's JS entry next to this node (never npm.cmd: no cmd.exe parsing our arguments). */
-function npmCli(): string {
-  const home = dirname(process.execPath)
-  const candidates = [
-    join(home, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    join(home, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-  ]
-  const found = candidates.find((candidate) => existsSync(candidate))
-  if (found === undefined) throw new Error(`npm-cli.js was not found next to ${process.execPath}`)
-  return found
 }
 
 /** A free TCP port on 127.0.0.1. */

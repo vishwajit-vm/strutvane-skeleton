@@ -1,3 +1,26 @@
+# fix/mysql2-peer-a01: database drivers satisfy the framework's peer ranges (2026-12-29)
+
+Branch off `origin/main` fd1c2e2. PR to `main`, not merged. Private package: no changeset.
+
+- **Why (acceptance 2026-12-29 A-01, blocker):** framework 0.5.9 raised its `mysql2` peer to
+  `>=3.27.0` (security advisory); the template pinned `mysql2 3.24.6`, so `npm install` of every
+  new MySQL app (the installer's default database) failed with ERESOLVE.
+- **Done:** `mysql2` is `^3.27.0` and `pg` `^8.23.1` in skeleton.json and template/package.json.
+  Drivers are framework peers: a caret floor at the peer floor lets npm satisfy both, and the
+  framework raising a floor for an advisory no longer breaks installs (the app's lockfile still
+  pins, and its `.npmrc` `min-release-age` still holds new releases back a day).
+  `test/peer-ranges.test.ts` checks every template dependency against the published peer ranges
+  of the newest `@strutvane/*` releases, with npm's own semver (`npm view`); proved to fail on
+  the old pin. `npmCli()` moved to test/helpers.ts (shared with the integration test).
+- **Why nothing caught it:** the manifest tests only compare core-train ranges with each other, and
+  the integration suite installs a given framework tarball, never what npm resolves for a new app.
+- **skeleton#26 (A-17):** `config/logging.ts` gave the single/daily channels `path: storage/logs/strutvane.log`; the
+  framework reads `path` as the folder and `name` as the base name, so logs went to
+  `storage/logs/strutvane.log/strutvane-<day>.log`. Now `path` (folder) + `name: 'strutvane'`.
+  `test/logging-config.test.ts` runs the file with the defaults (proved red before the fix).
+- **Next:** re-vendor into create-strutvane (its own driver ranges in src/version.ts must match).
+- **Verify:** `npm ci && npm run ci` (needs the npm registry).
+
 # feat/strata-design: Strata is the default design (2026-12-29)
 
 Hub ADR-0024 / RFC-0028 §4 (decision #156). PR strutvane-skeleton#22, not merged (the coordinator
