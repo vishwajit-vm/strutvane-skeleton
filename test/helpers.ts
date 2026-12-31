@@ -41,7 +41,7 @@ export function everyAnswerCombination(): Answers[] {
   return combos.map((combo) => resolveAnswers(manifest, combo))
 }
 
-/** Template files read once per test file: 648 renderings would otherwise read ~35,000 files. */
+/** Template files read once per test file: 972 renderings would otherwise read ~35,000 files. */
 const readCache = new Map<string, string>()
 function cachedRead(path: string): string {
   let text = readCache.get(path)

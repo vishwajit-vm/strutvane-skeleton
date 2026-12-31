@@ -21,6 +21,22 @@ Branch off `origin/main` fd1c2e2. PR to `main`, not merged. Private package: no 
 - **Next:** re-vendor into create-strutvane (its own driver ranges in src/version.ts must match).
 - **Verify:** `npm ci && npm run ci` (needs the npm registry).
 
+# feat/strata-design: Strata is the default design (2026-12-29)
+
+Hub ADR-0024 / RFC-0028 §4 (decision #156). PR strutvane-skeleton#22, not merged (the coordinator
+merges; create-strutvane#33 then re-vendors from the merge commit).
+
+- **Done (02db4be):** `skeleton.json` `design.values` strata, crisp, vivid with `default: "strata"`,
+  `DESIGN_PACKAGE` maps strata to `@strutvane/design-strata`, a `^0.5.0` package entry for it;
+  `template/package.json` defaults to `@strutvane/design-strata`; `template/config/ui.ts` hint
+  lists `<strata|crisp|vivid>`; INSTALLER.md, README, tests (render per design).
+- **2026-12-29:** merged `origin/main` fd1c2e2 (run hygiene, tooling sync; no template change).
+  `@strutvane/design-strata` 0.5.0 is on npm (`latest`), so the `^0.5.0` range resolves (the
+  RFC-0028 release-order gate for re-vendoring).
+- **Open elsewhere:** the framework's `node strut design:use` knows only crisp and vivid until
+  strutvane-framework#110 ships; the hint in `config/ui.ts` already names strata.
+- **Verify:** `npm ci && npm run ci` (3x).
+
 ---
 
 # fix/test-cleanup: the skeleton's test runs leave nothing in the temp folder (2026-12-15)

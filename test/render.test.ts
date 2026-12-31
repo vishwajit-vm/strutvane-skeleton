@@ -43,7 +43,7 @@ describe('placeholders', () => {
   })
 
   it('all resolve, for every combination of answers (no {{ or @strut marker is left)', () => {
-    expect(everyRendering().length).toBe(648)
+    expect(everyRendering().length).toBe(972)
     for (const { files } of everyRendering()) {
       for (const file of files) {
         expect(file.content, file.path).not.toMatch(/\{\{|\}\}/)
@@ -102,6 +102,20 @@ describe('answer-dependent files', () => {
       "import * as designs from '@strutvane/design-vivid'",
     )
     expect(fileOf(files, 'resources/ui/main.tsx')).toContain("const design = designs['vivid']")
+  })
+
+  it('a full app gets Strata, the official design, when no design is chosen', () => {
+    const files = render()
+    expect(fileOf(files, 'config/ui.ts')).toContain("design: 'strata'")
+    expect(fileOf(files, 'resources/ui/main.tsx')).toContain(
+      "import * as designs from '@strutvane/design-strata'",
+    )
+    const pkg = JSON.parse(fileOf(files, 'package.json')) as {
+      readonly dependencies: Readonly<Record<string, string>>
+    }
+    expect(Object.keys(pkg.dependencies).filter((name) => name.includes('/design-'))).toEqual([
+      '@strutvane/design-strata',
+    ])
   })
 
   it('F-17: with a UI, / is the UI (no server route, no welcome page); API-only apps keep the welcome page', () => {

@@ -8,7 +8,7 @@
 |---|---|
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
-| Framework | `@strutvane/framework` `^0.5.7`, with `@strutvane/auth` (`^0.5.4`), `@strutvane/ui` and the designs (`@strutvane/design-crisp`, `@strutvane/design-vivid`) on the same 0.5 line |
+| Framework | `@strutvane/framework` `^0.5.7`, with `@strutvane/auth` (`^0.5.4`), `@strutvane/ui` and the designs (`@strutvane/design-strata`, the default, plus `@strutvane/design-crisp` and `@strutvane/design-vivid`) on the same 0.5 line |
 | License | MIT |
 
 ## What is in here
@@ -43,7 +43,7 @@ database/migrations/         users (sessions, cache and queue use files/sync; si
 database/seeders/, factories/  DatabaseSeeder (strut:seeders markers) -> UserSeeder -> UserFactory
 routes/web.ts, routes/api.ts defineRoutes(...); the API is served under /api, GET /up is built in;
                              with a UI, / is the UI (sign-in screen, then the admin's home page)
-resources/ui/                React entry with @strutvane/ui and the chosen design (Crisp by default)
+resources/ui/                React entry with @strutvane/ui and the chosen design (Strata by default)
 storage/{app/private,app/public,framework,logs}/, bootstrap/cache/  kept empty with .gitignore files, like Laravel
 .strutvane/                  generated from the migrations by node strut migrate; committed
 tests/feature, tests/unit    Vitest; tests/support/test-database.ts migrates DB_TEST_DATABASE first
