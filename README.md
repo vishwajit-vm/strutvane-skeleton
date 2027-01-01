@@ -79,6 +79,10 @@ STRUT_FRAMEWORK_TARBALL=.work/packs/strutvane-framework-0.5.7.tgz \
 STRUT_AUTH_TARBALL=.work/packs/strutvane-auth-0.5.4.tgz npx vitest run test/integration.test.ts
 ```
 
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) says what changed in the template, version by version, and which create-strutvane release shipped it. Every change that reaches new apps (`template/`, `skeleton.json`, `src/`) adds a changeset (`npx changeset`); run `npx changeset version` before create-strutvane re-vendors the skeleton. See [.changeset/README.md](.changeset/README.md).
+
 ## Author
 
 Strutvane is created and maintained by **Vishwajit Mall** — [@vishwajitvm](https://github.com/vishwajitvm) · vishwajitmall50@gmail.com
