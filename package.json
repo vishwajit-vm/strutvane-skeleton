@@ -4,6 +4,11 @@
   "private": true,
   "description": "The application template that npm create strutvane installs (the role laravel/laravel plays for Laravel): template/ plus the skeleton.json manifest.",
   "license": "MIT",
+  "author": {
+    "name": "Vishwajit Mall",
+    "email": "vishwajitmall50@gmail.com",
+    "url": "https://github.com/vishwajitvm"
+  },
   "type": "module",
   "repository": {
     "type": "git",
