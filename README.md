@@ -9,7 +9,7 @@
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
 | Framework | `@strutvane/framework` `^0.5.7`, with `@strutvane/auth` (`^0.5.4`), `@strutvane/ui` and the designs (`@strutvane/design-strata`, the default, plus `@strutvane/design-crisp` and `@strutvane/design-vivid`) on the same 0.5 line |
-| License | MIT |
+| License | MIT © Vishwajit Mall |
 
 ## What is in here
 
@@ -78,3 +78,9 @@ npm pack @strutvane/framework@0.5.7 @strutvane/auth@0.5.4 --pack-destination .wo
 STRUT_FRAMEWORK_TARBALL=.work/packs/strutvane-framework-0.5.7.tgz \
 STRUT_AUTH_TARBALL=.work/packs/strutvane-auth-0.5.4.tgz npx vitest run test/integration.test.ts
 ```
+
+## Author
+
+Strutvane is created and maintained by **Vishwajit Mall** — [@vishwajitvm](https://github.com/vishwajitvm) · vishwajitmall50@gmail.com
+
+Trademarks: see [TRADEMARKS.md](TRADEMARKS.md).
