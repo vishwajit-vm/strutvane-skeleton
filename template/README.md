@@ -56,6 +56,24 @@ node strut migrate
 
 Columns live only in migrations. `migrate` applies them, then regenerates the types in `.strutvane/`
 (committed, so a fresh clone type-checks), so `Post.query().where('title', ...)` is checked by the compiler.
+<!-- @strut:if teams is true -->
+
+### Tables in this app belong to a team
+
+Teams are on (`config/tenancy.ts`), so `make:migration create_*_table` writes `t.tenant()`, and
+every row belongs to one team. Three things follow, and they trip up nearly everyone at first:
+the first admin is a platform admin in **no team**; a team table has **no policy** until you write one
+(so nobody sees its menu entry yet); and `migrate` **skips** the seeders of team tables.
+
+```text
+node strut tenant:create --name "Acme" --slug acme --owner <admin email>   a team you own (prints its id)
+node strut make:policy Post                                 who may use posts inside a team
+node strut db:seed --class PostSeeder --tenant <team id>    sample rows for that team
+```
+
+Then reload the admin and pick the team in the **Workspace** menu. For data every team shares
+(countries, plans): `node strut make:migration create_countries_table --global`.
+<!-- @strut:endif -->
 
 ## Adding a package
 

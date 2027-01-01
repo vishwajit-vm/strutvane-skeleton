@@ -95,6 +95,18 @@ describe('answer-dependent files', () => {
     expect(fileOf(render({ ui: 'none' }), 'README.md')).not.toContain('## Design')
   })
 
+  it('a teams app says how to get a first team, a policy and team sample data', () => {
+    const teams = fileOf(render({ teams: true }), 'README.md')
+    expect(teams).toContain('node strut tenant:create')
+    expect(teams).toContain('node strut make:policy Post')
+    expect(teams).toContain('--tenant <team id>')
+    // Without teams none of it applies, and the markers never leak into the app's README.
+    const plain = fileOf(render({ teams: false }), 'README.md')
+    expect(plain).not.toContain('tenant:create')
+    expect(plain).not.toContain('@strut:')
+    expect(teams).not.toContain('@strut:')
+  })
+
   it('a full app gets the chosen design everywhere', () => {
     const files = render({ design: 'vivid' })
     expect(fileOf(files, 'config/ui.ts')).toContain("design: 'vivid'")
