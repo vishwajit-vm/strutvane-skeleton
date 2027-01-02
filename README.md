@@ -8,7 +8,7 @@
 |---|---|
 | Package | none: an app template (`template/`) plus a manifest (`skeleton.json`) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
-| Framework | `@strutvane/framework` `^0.5.7`, with `@strutvane/auth` (`^0.5.4`), `@strutvane/ui` and the designs (`@strutvane/design-strata`, the default, plus `@strutvane/design-crisp` and `@strutvane/design-vivid`) on the same 0.5 line |
+| Framework | `@strutvane/framework` `^0.8.0`, with `@strutvane/auth` (`^0.5.11`), `@strutvane/ui` (`^0.6.3`) and the designs (`@strutvane/design-strata` `^0.5.3`, the default, plus `@strutvane/design-crisp` `^0.5.2` and `@strutvane/design-vivid` `^0.6.0`). Each package keeps its own 0.x line; their published peer ranges keep them installable together (`test/peer-ranges.test.ts`) |
 | License | MIT © Vishwajit Mall |
 
 ## What is in here
@@ -74,9 +74,9 @@ The integration test (`test/integration.test.ts`) installs the real framework in
 
 ```bash
 mkdir .work/packs
-npm pack @strutvane/framework@0.5.7 @strutvane/auth@0.5.4 --pack-destination .work/packs
-STRUT_FRAMEWORK_TARBALL=.work/packs/strutvane-framework-0.5.7.tgz \
-STRUT_AUTH_TARBALL=.work/packs/strutvane-auth-0.5.4.tgz npx vitest run test/integration.test.ts
+npm pack @strutvane/framework@0.8.0 @strutvane/auth@0.5.11 --pack-destination .work/packs
+STRUT_FRAMEWORK_TARBALL=.work/packs/strutvane-framework-0.8.0.tgz \
+STRUT_AUTH_TARBALL=.work/packs/strutvane-auth-0.5.11.tgz npx vitest run test/integration.test.ts
 ```
 
 ## Changelog

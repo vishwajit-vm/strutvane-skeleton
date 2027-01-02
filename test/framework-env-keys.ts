@@ -52,6 +52,21 @@ export const CONNECTION_0_5_1_DEFAULTS: Readonly<Record<string, string>> = {
 }
 
 /**
+ * MySQL 8 sign-in without TLS, new in framework 0.5.9 (framework#70, RFC-0007 amendment 1), read per
+ * connection like the keys above. mysql2 3.26+ no longer asks a MySQL 8 server for its RSA public
+ * key over plaintext, which `caching_sha2_password`'s full sign-in needs. `SERVER_PUBLIC_KEY`: a
+ * PEM file with the server's public key (pinned); `ALLOW_PUBLIC_KEY_RETRIEVAL`: `true` lets the
+ * client ask for it (default false; only for a server on this machine or a trusted network).
+ * MySQL and MariaDB only. Source: the PUBLISHED `@strutvane/framework` 0.8.0 (npm `gitHead`
+ * 265504c), `src/database/config.ts` module table and `src/database/mysql-public-key.ts`, and
+ * CHANGELOG 0.5.9, read 2027-01-02.
+ */
+export const MYSQL_PUBLIC_KEY_SUFFIXES: readonly string[] = [
+  'SERVER_PUBLIC_KEY',
+  'ALLOW_PUBLIC_KEY_RETRIEVAL',
+]
+
+/**
  * The default connection, read by `@strutvane/framework` itself (`src/database/config.ts`
  * `databaseSettings` / `migrationSettings`, `src/foundation/database.ts`,
  * `src/runtime/schema-commands.ts`). Source: framework branch `v2/env-connections` (worktree
@@ -79,6 +94,7 @@ export const DEFAULT_CONNECTION_KEYS: readonly string[] = [
   'DB_UNSAFE_PRIVILEGED_ROLE',
   ...QUERY_CANCEL_SUFFIXES.map((suffix) => `DB_${suffix}`),
   ...CONNECTION_0_5_1_SUFFIXES.map((suffix) => `DB_${suffix}`),
+  ...MYSQL_PUBLIC_KEY_SUFFIXES.map((suffix) => `DB_${suffix}`),
 ]
 
 /**
@@ -105,6 +121,7 @@ export const CONNECTION_SUFFIXES: readonly string[] = [
   'UNSAFE_PRIVILEGED_ROLE',
   ...QUERY_CANCEL_SUFFIXES,
   ...CONNECTION_0_5_1_SUFFIXES,
+  ...MYSQL_PUBLIC_KEY_SUFFIXES,
 ]
 
 /**
