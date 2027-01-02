@@ -11,7 +11,7 @@ import {
   QUERY_CANCEL_DEFAULTS,
   QUEUE_KEYS,
   REDIS_KEYS,
-  REQUIRE_HTTPS_COMMENT,
+  REQUIRE_HTTPS_EXAMPLE_LINE,
   REQUIRE_HTTPS_KEY,
   SERVER_LIMIT_DEFAULTS,
 } from './framework-env-keys.ts'
@@ -160,22 +160,52 @@ describe('.env.example', () => {
     }
   })
 
-  it('framework 0.5.7: documents APP_REQUIRE_HTTPS once, commented out, right below TRUST_PROXY, with the installer wording', () => {
+  it('framework 0.6: documents the APP_REQUIRE_HTTPS=false opt-out once, commented out, right below TRUST_PROXY', () => {
     for (const { answers, files } of everyRendering()) {
       const text = exampleOf(files)
       const lines = text.split('\n')
       const where = `(database=${answers['database']}, docker=${answers['docker']})`
-      const at = lines.indexOf(`# ${REQUIRE_HTTPS_KEY}=true`)
-      expect(at, `# ${REQUIRE_HTTPS_KEY}=true ${where}`).toBeGreaterThan(1)
-      // create-strutvane 0.5.5 skips a key the skeleton already mentions, so the two must agree
-      // word for word or the app's .env.example says it in two ways.
-      expect(lines[at - 1], where).toBe(REQUIRE_HTTPS_COMMENT)
-      expect(lines[at - 2], where).toMatch(/^TRUST_PROXY=\d+$/)
-      // Opt-in only: 0.5.x keeps starting (and logs an error) until the app sets it.
+      const at = lines.indexOf(REQUIRE_HTTPS_EXAMPLE_LINE)
+      expect(at, `${REQUIRE_HTTPS_EXAMPLE_LINE} ${where}`).toBeGreaterThan(1)
+      // Only comment lines between TRUST_PROXY and the opt-out: the block that explains it.
+      const trustProxyAt = lines.findIndex((line) => /^TRUST_PROXY=\d+$/.test(line))
+      expect(trustProxyAt, where).toBeGreaterThan(0)
+      expect(trustProxyAt, where).toBeLessThan(at)
+      const block = lines.slice(trustProxyAt + 1, at)
+      expect(block.length, where).toBeGreaterThan(0)
+      for (const line of block) expect(line, where).toMatch(/^# /)
+      const explanation = block.map((line) => line.slice(2)).join(' ')
+      // The 0.6 meaning, the one legitimate reason to opt out, and that a typo fails closed.
+      expect(explanation, where).toContain('on by default from framework 0.6')
+      expect(explanation, where).toContain(
+        'rewrites the scheme and makes the cookies Secure itself',
+      )
+      expect(explanation, where).toContain('a typo included, keeps the check on')
+      // Never set: an app keeps the framework's default (0.5.x: off; 0.6: refuse) until it opts out.
       const { set, documented } = parseExample(text)
       expect(set.has(REQUIRE_HTTPS_KEY), where).toBe(false)
       expect(documented.has(REQUIRE_HTTPS_KEY), where).toBe(true)
       expect(text.match(new RegExp(`\\b${REQUIRE_HTTPS_KEY}=`, 'g')), where).toHaveLength(1)
+    }
+  })
+
+  it('framework 0.6: APP_URL keeps its local default and says it must be https in production', () => {
+    for (const { answers, files } of everyRendering()) {
+      const lines = exampleOf(files).split('\n')
+      const where = `(database=${answers['database']}, docker=${answers['docker']})`
+      const at = lines.indexOf('APP_URL=http://localhost:3000')
+      expect(at, `APP_URL=http://localhost:3000 ${where}`).toBeGreaterThan(0)
+      // The comment block right above APP_URL.
+      let start = at
+      while (start > 0 && (lines[start - 1] ?? '').startsWith('# ')) start -= 1
+      const explanation = lines
+        .slice(start, at)
+        .map((line) => line.slice(2))
+        .join(' ')
+      expect(explanation, where).toContain('In production it must be https')
+      expect(explanation, where).toContain('app_url_not_https')
+      expect(explanation, where).toContain('http://localhost included')
+      expect(explanation, where).toContain('set your https URL here before you deploy')
     }
   })
 

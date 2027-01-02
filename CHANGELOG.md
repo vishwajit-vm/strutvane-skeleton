@@ -1,5 +1,21 @@
 # strutvane-skeleton
 
+## 0.4.0
+
+### Minor Changes
+
+- c64072d: New apps start on framework 0.8:
+  
+  - `@strutvane/framework` `^0.8.0`, `@strutvane/auth` `^0.5.11` and `@strutvane/ui` `^0.6.3` (the first auth and ui releases that accept framework 0.8), and the designs `@strutvane/design-strata` `^0.5.3` (the default), `@strutvane/design-crisp` `^0.5.2` and `@strutvane/design-vivid` `^0.6.0`. The core-train packages no longer share one 0.x line; their published peer ranges keep them installable together.
+  - `.env.example` says `APP_URL` must be the https address in production (framework 0.6 refuses anything else, `http://localhost` included) and shows the `APP_REQUIRE_HTTPS=false` opt-out, commented out, for a proxy that makes the cookies Secure itself. The README's "Deploying" section says the same.
+  - `.env.example` lists `DB_SERVER_PUBLIC_KEY` and `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` (framework 0.5.9+), the two ways to sign in to MySQL 8 without TLS.
+  - `config/filesystems.ts` explains framework 0.8's file modes (private files `0o600`, folders `0o700`, and the `permissions` setting for a second OS account), read-only, scoped and read-through disks, and `node strut storage:unlink`.
+- 96e5afb: Changes merged after create-strutvane 0.5.8 pinned skeleton 5df9f92:
+  
+  - Teams apps: the generated README explains the three steps a newcomer needs: create a first team (`node strut tenant:create`), add a policy (`node strut make:policy`) so the menu entry shows, and seed team tables with `node strut db:seed --tenant <team id>` (or make a table shared with `--global`) (#40).
+  - Template comments name the cloud-disk add-on by its new name, `@strutvane/storage`, and `node strut add storage` (#41).
+  - `INSTALLER.md` states that `config/tenancy.ts` keeps bare keys, never JSON, because add-on installers read it as text; a test pins the template's form (#34).
+
 ## Before versioned releases (2026-11-17 to 2027-01-01)
 
 The skeleton is not published on npm. create-strutvane copies it in at a pinned commit (`skeleton/vendor.json` there), so until 2027-01-01 its changes reached users only through an installer release. This history was rebuilt from the merged pull requests and the commit each installer release pinned. From 2027-01-02 every change that reaches new apps adds a changeset, and `npx changeset version` writes a numbered section above this one.

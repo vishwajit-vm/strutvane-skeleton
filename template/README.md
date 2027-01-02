@@ -132,3 +132,12 @@ font and corner radius go in `resources/ui/theme.css`, which upgrades never touc
 `npm run build`, then `npm start` (or `node strut start`) on the server, with `APP_ENV=production`,
 `APP_DEBUG=false` and an https `APP_URL`. Health checks call `GET /up`. Run `node strut security:check`
 before the first deploy.
+
+`APP_URL` must be the https address people open: the session and CSRF cookies are `Secure` only
+then. From framework 0.6, `node strut start` refuses to start in production with any other
+`APP_URL` (`app_url_not_https`), `http://localhost` included; `security:check` and `doctor` fail on
+the same deployments from 0.5.7. Behind a TLS-terminating proxy (a load balancer, nginx, a PaaS
+router), `APP_URL` is still the https address and `TRUST_PROXY` is the number of proxies in front;
+that needs no opt-out. Only when a proxy rewrites the scheme and makes the cookies `Secure` itself,
+so the app must keep an http `APP_URL`, set `APP_REQUIRE_HTTPS=false`: the app then starts and logs
+a warning on every start.

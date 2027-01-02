@@ -52,13 +52,13 @@ describe('skeleton.json', () => {
     expect(framework?.when).toBeUndefined()
   })
 
-  it('puts every core-train package on the framework line, in skeleton.json and template/', () => {
-    // The core train (framework, auth, ui, the designs) releases together, and a 0.x minor is a
-    // new line: auth, ui and the designs of another line refuse to install or run next to this
-    // framework (peer ranges, `strutvane.compat`). Before 0.4 the designs still said
-    // ^0.2.0-next.0 here, which no 0.3 release satisfied. Inside the line each package has the
-    // floor of its own newest release (they move at their own pace, like create-strutvane's
-    // CORE_RANGES), so only the line is shared, never a floor that one of them never published.
+  it('lists every core-train package with a caret range, the same in skeleton.json and template/', () => {
+    // The core train (framework, auth, ui, the designs) no longer shares one 0.x line: since 0.6
+    // each package moves at its own pace (framework 0.8, auth 0.5, ui 0.6, designs 0.5 and 0.6),
+    // and what keeps them installable together is each package's published peer range, which
+    // test/peer-ranges.test.ts checks against npm itself. Here: every package is listed, with a
+    // caret range (the floor is that package's own release the template was checked with), and
+    // template/package.json says exactly what skeleton.json says.
     const train = [
       '@strutvane/framework',
       '@strutvane/auth',
@@ -67,12 +67,9 @@ describe('skeleton.json', () => {
       '@strutvane/design-crisp',
       '@strutvane/design-vivid',
     ]
-    const line = /^\^0\.(\d+)\.\d+$/.exec(manifest.framework)?.[1]
-    expect(line, `skeleton.json framework ${manifest.framework}`).toBeDefined()
     const rules = manifest.packageJson.dependencies.filter((rule) => train.includes(rule.name))
     expect(rules.map((rule) => rule.name).sort()).toEqual([...train].sort())
-    for (const rule of rules)
-      expect(rule.value, rule.name).toMatch(new RegExp(`^\\^0\\.${line}\\.\\d+$`))
+    for (const rule of rules) expect(rule.value, rule.name).toMatch(/^\^0\.\d+\.\d+$/)
     const template = JSON.parse(readFileSync(join(TEMPLATE, 'package.json'), 'utf8')) as {
       readonly dependencies: Readonly<Record<string, string>>
     }
@@ -83,14 +80,20 @@ describe('skeleton.json', () => {
         )
   })
 
-  it('starts new apps on framework 0.5.7 and auth 0.5.4, the newest on npm (checked 2026-12-20)', () => {
-    // framework 0.5.7 has APP_REQUIRE_HTTPS, which .env.example documents; auth 0.5.4 matches
-    // create-strutvane 0.5.5 (its src/version.ts), so a re-vendored skeleton asks for the same.
+  it('starts new apps on framework 0.8.0, auth 0.5.11 and ui 0.6.3 (checked 2027-01-02)', () => {
+    // framework 0.8.0 is the newest on npm. auth 0.5.11 and ui 0.6.3 are the first releases whose
+    // framework peer range accepts 0.8 (auth 0.5.10 and ui 0.6.2 stop at ^0.7.0), so a lower floor
+    // would let a reused node_modules keep a release that refuses this framework. The designs peer
+    // on ui only: strata 0.5.3 and crisp 0.5.2 accept ui 0.6, vivid 0.6.0 is ui 0.6 only.
     const range = (name: string) =>
       manifest.packageJson.dependencies.find((rule) => rule.name === name)?.value
-    expect(manifest.framework).toBe('^0.5.7')
-    expect(range('@strutvane/framework')).toBe('^0.5.7')
-    expect(range('@strutvane/auth')).toBe('^0.5.4')
+    expect(manifest.framework).toBe('^0.8.0')
+    expect(range('@strutvane/framework')).toBe('^0.8.0')
+    expect(range('@strutvane/auth')).toBe('^0.5.11')
+    expect(range('@strutvane/ui')).toBe('^0.6.3')
+    expect(range('@strutvane/design-strata')).toBe('^0.5.3')
+    expect(range('@strutvane/design-crisp')).toBe('^0.5.2')
+    expect(range('@strutvane/design-vivid')).toBe('^0.6.0')
   })
 
   it('has only UTF-8 text files with LF line endings (no binary, no CRLF)', () => {
